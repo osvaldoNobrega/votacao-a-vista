@@ -52,6 +52,7 @@
     outline:none;border-color:var(--laranja);box-shadow:0 0 0 3px rgba(243,147,24,.18);
   }
   textarea{resize:vertical;min-height:56px}
+  input[type=range]{width:100%;margin-top:8px;accent-color:var(--laranja)}
   .grelha-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:10px}
   table.editor{border-collapse:separate;border-spacing:4px;min-width:100%}
   table.editor th,table.editor td{vertical-align:top;padding:0}
@@ -207,6 +208,10 @@
     <label class="campo">Título da votação
       <textarea id="f-titulo" placeholder="Ex.: Regulação do acesso ao SNS por estrangeiros não residentes" maxlength="200"></textarea>
     </label>
+    <label class="campo">Tamanho do título
+      <input type="range" id="f-titulo-tamanho" min="25" max="150" step="5" value="50">
+      <div class="dica"><span id="titulo-tamanho-valor">50%</span> do tamanho original</div>
+    </label>
     <label class="campo">Descrição breve (opcional)
       <textarea id="f-descricao" placeholder="Texto secundário, se necessário" maxlength="200"></textarea>
     </label>
@@ -295,6 +300,23 @@ const ORANGE_XD= "#B96A05";
 /* ---------------- Estado ---------------- */
 
 const LS_KEY = "votacao-a-vista-v1";
+const VERSAO_COLUNAS = 4;
+const COLUNAS_PADRAO = [
+  { nome: "PSD", eleitos: 5 },
+  { nome: "PS", eleitos: 2 },
+  { nome: "J. F. A-dos-Negros", eleitos: 1 },
+  { nome: "J. F. Amoreira", eleitos: 1 },
+  { nome: "J. F. Gaeiras", eleitos: 1 },
+  { nome: "J. F. Olho Marinho", eleitos: 1 },
+  { nome: "J. F. S.Maria, S. Pedro e Sobral da Lagoa", eleitos: 1 },
+  { nome: "J. F. Usseira", eleitos: 1 },
+  { nome: "J. F. Vau", eleitos: 1 }
+];
+const colunasPadrao = () => COLUNAS_PADRAO.map(col => ({ ...col }));
+const preencherEleitosPadrao = colunas => colunas.map(col => {
+  const padrao = COLUNAS_PADRAO.find(p => p.nome === col.nome);
+  return padrao && col.eleitos == null ? { ...col, eleitos: padrao.eleitos } : col;
+});
 
 const estadoPadrao = () => ({
   rotulo: "VOTAÇÃO À VISTA",
@@ -302,17 +324,12 @@ const estadoPadrao = () => ({
   data: "",
   proponente: "",
   titulo: "",
+  tituloEscala: 0.5,
   descricao: "",
   comentario: "",
   estilo: "infografico",
-  colunas: [
-    { nome: "PSD",              eleitos: null },
-    { nome: "PSD",              eleitos: null },
-    { nome: "CHEGA",            eleitos: null },
-    { nome: "J. F. PSD",        eleitos: null },
-    { nome: "J. F. PS",         eleitos: null },
-    { nome: "J. F. Independente", eleitos: null }
-  ],
+  colunas: colunasPadrao(),
+  versaoColunas: VERSAO_COLUNAS,
   linhas: ["A Favor", "Contra", "Abstenção"],
   votos: [[], [], []],          // votos[linha][coluna] = nº (0 em falta)
   formato: "retrato",
@@ -325,6 +342,29 @@ try {
   const guardado = JSON.parse(localStorage.getItem(LS_KEY) || "null");
   if (guardado && Array.isArray(guardado.colunas) && Array.isArray(guardado.linhas)) {
     S = Object.assign(estadoPadrao(), guardado);
+    if (guardado.versaoColunas !== VERSAO_COLUNAS) {
+      const versaoAntiga = Number(guardado.versaoColunas) || 0;
+      if (versaoAntiga < 2) {
+        S.colunas = colunasPadrao();
+        S.votos = S.linhas.map(() => []);
+      } else {
+        let colunas = guardado.colunas.map(col => ({ ...col }));
+        const votos = Array.isArray(guardado.votos)
+          ? guardado.votos.map(linha => Array.isArray(linha) ? [...linha] : [])
+          : [];
+        for (let ci = colunas.length - 1; ci >= 0; ci--) {
+          if (String(colunas[ci].nome || "").trim().toUpperCase() === "CHEGA") {
+            colunas.splice(ci, 1);
+            votos.forEach(linha => linha.splice(ci, 1));
+          }
+        }
+        colunas = preencherEleitosPadrao(colunas);
+        S.colunas = colunas;
+        S.votos = S.linhas.map((_, i) => votos[i] || []);
+      }
+      S.versaoColunas = VERSAO_COLUNAS;
+      guardar();
+    }
   }
 } catch (e) { /* ignora estado corrompido */ }
 
@@ -368,6 +408,11 @@ function textoContagem() {
 function dataFormatada() {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(S.data || "");
   return m ? `${m[3]}/${m[2]}/${m[1]}` : (S.data || "");
+}
+
+function escalaTitulo() {
+  const n = Number(S.tituloEscala);
+  return Number.isFinite(n) ? Math.min(1.5, Math.max(0.25, n)) : 0.5;
 }
 
 /* ---------------- Editor da grelha ---------------- */
@@ -570,6 +615,19 @@ const $ = id => document.getElementById(id);
   $(id).value = S[k];
   $(id).oninput = () => { S[k] = $(id).value; guardar(); };
 });
+const fTituloTamanho = $("f-titulo-tamanho");
+const tituloTamanhoValor = $("titulo-tamanho-valor");
+const atualizarTituloTamanho = () => {
+  const pct = Math.round(escalaTitulo() * 100);
+  fTituloTamanho.value = String(pct);
+  tituloTamanhoValor.textContent = pct + "%";
+};
+atualizarTituloTamanho();
+fTituloTamanho.oninput = () => {
+  S.tituloEscala = Math.max(25, Math.min(150, parseInt(fTituloTamanho.value, 10) || 50)) / 100;
+  tituloTamanhoValor.textContent = Math.round(S.tituloEscala * 100) + "%";
+  guardar();
+};
 // data: o input tipo date guarda AAAA-MM-DD; converte texto antigo dd/mm/aaaa
 const fData = $("f-data");
 const mDataAntiga = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/.exec(S.data || "");
@@ -601,6 +659,13 @@ function atualizarPrev() {
 
 const imgLogo = new Image();
 imgLogo.src = LOGO_SRC;
+
+const ABREV_COLUNAS_IMAGEM = {
+  "J. F. S.Maria, S. Pedro e Sobral da Lagoa": "J. F. SM, SP e SL"
+};
+function nomeColunaImagem(nome) {
+  return ABREV_COLUNAS_IMAGEM[nome] || nome;
+}
 
 function dimensoes() {
   return S.formato === "quadrado" ? { w: 1080, h: 1080, k: 0.8 } : { w: 1080, h: 1350, k: 1 };
@@ -703,12 +768,13 @@ function desenharLimpo(ctx, W, H, k, com) {
   y += Math.round(16 * k);
 
   // Título
+  const escT = escalaTitulo();
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = `800 ${Math.round(62 * k)}px Arial, sans-serif`;
+  ctx.font = `800 ${Math.round(62 * k * escT)}px Arial, sans-serif`;
   ctx.textBaseline = "top";
   const titulo = S.titulo || "Título da votação";
   const linhasTit = wrapTexto(ctx, titulo, W - M * 2).slice(0, 3);
-  const altLinhaTit = Math.round(72 * k);
+  const altLinhaTit = Math.round(72 * k * escT);
   linhasTit.forEach((l, i) => ctx.fillText(l, M, y + i * altLinhaTit));
   y += linhasTit.length * altLinhaTit + Math.round(10 * k);
 
@@ -739,7 +805,7 @@ function desenharLimpo(ctx, W, H, k, com) {
     const cabFaz = f => {
       ctx.font = `800 ${f}px Arial, sans-serif`;
       return S.colunas.every(c =>
-        wrapTexto(ctx, c.nome || "—", largCol - 16).length <= 2);
+        wrapTexto(ctx, nomeColunaImagem(c.nome) || "—", largCol - 16).length <= 2);
     };
     while (fsCab > 13 && !cabFaz(fsCab)) fsCab -= 1;
     ctx.font = `800 ${fsCab}px Arial, sans-serif`;
@@ -752,7 +818,7 @@ function desenharLimpo(ctx, W, H, k, com) {
       ctx.fillStyle = ORANGE_XD;
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.font = `800 ${fsCab}px Arial, sans-serif`;
-      const partes = wrapTexto(ctx, col.nome || "—", largCol - 16).slice(0, 2);
+      const partes = wrapTexto(ctx, nomeColunaImagem(col.nome) || "—", largCol - 16).slice(0, 2);
       const centroX = cx + largCol / 2;
       const el = col.eleitos != null ? String(col.eleitos) : "";
       const baseNome = el ? gy + altCab * 0.36 : gy + altCab / 2;
@@ -1130,11 +1196,13 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const largT = W - M * 2;
   const titulo = S.titulo || "Título da votação";
   const medir = f => { ctx.font = `${f}px ${F_B}`; return wrapTexto(ctx, titulo, largT); };
+  const escT = escalaTitulo();
+  const fsTMin = 28 * escT;
 
   // comentário por baixo da pill: entra no orçamento antes do ajuste —
   // o conteúdo comprime até aos mínimos e o banner nunca toca a grelha
   const minContent =
-    Math.min(medir(28).length, 4) * 28 * 1.1 + Math.round(30 * k) + autorH + descH +
+    Math.min(medir(fsTMin).length, 4) * fsTMin * 1.1 + Math.round(30 * k) + autorH + descH +
     (com ? Math.round(160 * k)
          : (nCol > 0 && nLin > 0 ? ch0 + Math.round(48 * k) * nLin + Math.round(34 * k) : 0));
   const espacoMax = Math.max(0, resto0 - minContent - Math.round(10 * k));
@@ -1157,13 +1225,13 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const resto = resto0 - comH;
   if (coment) comentarioVisivel = com || linhasCom.length > 0;
 
-  let fsT = Math.round(84 * k);
+  let fsT = Math.round(84 * k * escT);
   let ch = Math.round(84 * k);
   const precisa = () =>
     Math.min(medir(fsT).length, 4) * fsT * 1.1 + Math.round(30 * k) + autorH + descH +
     (com ? Math.round(160 * k)
          : (nCol > 0 && nLin > 0 ? ch0 + ch * nLin + Math.round(34 * k) : 0));
-  while (fsT > 28 && precisa() > resto) fsT -= 3;
+  while (fsT > fsTMin && precisa() > resto) fsT = Math.max(fsTMin, fsT - 3);
   while (!com && ch > Math.round(48 * k) && precisa() > resto) ch -= 3;
 
   // AUTOR da proposta (condensada, preto — uniforme com a descrição)
@@ -1229,7 +1297,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
     const cabOk = f => {
       ctx.font = `700 ${f}px ${F_C}`;
       return S.colunas.every(c =>
-        wrapTexto(ctx, (c.nome || "—").toUpperCase(), cw - 14).length <= 2);
+        wrapTexto(ctx, (nomeColunaImagem(c.nome) || "—").toUpperCase(), cw - 14).length <= 2);
     };
     while (fsH > 13 && !cabOk(fsH)) fsH -= 1;
     S.colunas.forEach((col, ci) => {
@@ -1237,7 +1305,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
       const el = col.eleitos != null ? String(col.eleitos) : "";
       ctx.textAlign = "center"; ctx.fillStyle = "#FFFFFF";
       ctx.font = `700 ${fsH}px ${F_C}`;
-      const partes = wrapTexto(ctx, (col.nome || "—").toUpperCase(), cw - 14).slice(0, 2);
+      const partes = wrapTexto(ctx, (nomeColunaImagem(col.nome) || "—").toUpperCase(), cw - 14).slice(0, 2);
       const base = el ? y + ch0 * 0.33 : y + ch0 / 2;
       partes.forEach((p, i) =>
         ctx.fillText(p, centro, base + (i - (partes.length - 1) / 2) * fsH * 1.05));
@@ -1465,11 +1533,12 @@ if (/^#exemplo/.test(location.hash)) {
   if (suf.includes("x")) S.comentario = S.comentario.repeat(6);
   S.formato = suf.includes("q") ? "quadrado" : "retrato";
   $("f-formato").value = S.formato;
-  [4, 3, 2, 6, 4, 2].forEach((n, i) => S.colunas[i].eleitos = n);
+  S.colunas = colunasPadrao();
+  S.versaoColunas = VERSAO_COLUNAS;
   S.votos = [
-    [4, 3, 0, 4, 0, 0],
-    [0, 0, 2, 2, 3, 2],
-    [0, 0, 0, 0, 1, 0]
+    [3, 1, 1, 0, 0, 1, 0, 0, 0],
+    [1, 1, 0, 1, 0, 0, 1, 0, 0],
+    [1, 0, 0, 0, 1, 0, 0, 1, 1]
   ];
   ["rotulo","referencia","data","proponente","titulo","descricao","comentario"]
     .forEach(k => $("f-" + k).value = S[k]);
