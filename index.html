@@ -230,7 +230,7 @@
     </label>
     <label class="campo">Descrição breve (opcional)
       <textarea id="f-descricao" placeholder="Texto secundário, se necessário" rows="4"></textarea>
-      <div class="dica">Use Enter para mudar de linha; o texto pode continuar para baixo no tamanho escolhido.</div>
+      <div class="dica">Use Enter para mudar de linha; a imagem ajusta o texto ao espaço disponível.</div>
     </label>
     <label class="campo">Tamanho da descrição
       <input type="range" id="f-descricao-tamanho" min="25" max="150" step="5" value="100">
@@ -825,6 +825,11 @@ function medirTextoEmLinhas(ctx, texto, larguraMax, tamanho, definirFonte, propo
   return { fs, linhas, passo, altura: linhas.length * passo };
 }
 
+function limitarLinhasParaAltura(ctx, linhas, alturaMax, passo, larguraMax) {
+  const maxLinhas = Math.max(0, Math.floor(alturaMax / passo));
+  return limitarLinhasComReticencias(ctx, linhas, maxLinhas, larguraMax);
+}
+
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -876,7 +881,7 @@ function desenharLimpo(ctx, W, H, k, com) {
   // Chip do rótulo
   const rotulo = (S.rotulo || "VOTAÇÃO").toUpperCase();
 
-  const medirFluxoLimpo = fator => {
+  const medirFluxoLimpo = (fator, ajusteDForcado) => {
     let yy = M;
     const fsR = ajustarFonteLargura(ctx, rotulo, W - M * 2 - Math.round(40 * k),
       Math.round(30 * k * escalaTexto("rotulo") * fator),
@@ -900,8 +905,8 @@ function desenharLimpo(ctx, W, H, k, com) {
       f => `800 ${f}px Arial, sans-serif`, 3, Math.round(14 * k));
     yy += ajusteT.linhas.length * Math.max(1, Math.round(ajusteT.fs * 72 / 62)) + Math.round(10 * k);
     if (S.descricao) {
-      const ajusteD = medirTextoEmLinhas(ctx, S.descricao, W - M * 2,
-        Math.round(30 * k * escalaTexto("descricao")),
+      const ajusteD = ajusteDForcado || medirTextoEmLinhas(ctx, S.descricao, W - M * 2,
+        Math.round(30 * k * escalaTexto("descricao") * fator),
         f => `400 ${f}px Arial, sans-serif`, 4 / 3);
       yy += ajusteD.altura + Math.round(8 * k);
     }
@@ -918,9 +923,22 @@ function desenharLimpo(ctx, W, H, k, com) {
   const fonteDescLimpo = f => `400 ${f}px Arial, sans-serif`;
   const medirDescLimpo = fs => medirTextoEmLinhas(ctx, S.descricao, W - M * 2,
     fs, fonteDescLimpo, 4 / 3);
-  const ajusteDesc = S.descricao
-    ? medirDescLimpo(30 * k * escalaTexto("descricao"))
+  let ajusteDesc = S.descricao
+    ? medirDescLimpo(Math.round(30 * k * escalaLimpo("descricao")))
     : null;
+  if (ajusteDesc) {
+    const fsDescMin = Math.max(1, Math.round(5 * k));
+    while (ajusteDesc.fs > fsDescMin && medirFluxoLimpo(fatorTexto, ajusteDesc) > limiteConteudo)
+      ajusteDesc = medirDescLimpo(ajusteDesc.fs - 1);
+    if (medirFluxoLimpo(fatorTexto, ajusteDesc) > limiteConteudo) {
+      const excesso = medirFluxoLimpo(fatorTexto, ajusteDesc) - limiteConteudo;
+      const alturaMax = Math.max(0, ajusteDesc.altura - excesso);
+      ctx.font = fonteDescLimpo(ajusteDesc.fs);
+      const linhas = limitarLinhasParaAltura(ctx, ajusteDesc.linhas,
+        alturaMax, ajusteDesc.passo, W - M * 2);
+      ajusteDesc = { ...ajusteDesc, linhas, altura: linhas.length * ajusteDesc.passo };
+    }
+  }
 
   if ("letterSpacing" in ctx) ctx.letterSpacing = "2px";
   const chipPad = Math.round(20 * k);
@@ -1394,7 +1412,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
       : 0;
     const ajusteDesc = S.descricao
       ? medirTextoEmLinhas(ctx, S.descricao, largT,
-        Math.round(27 * k * escalaTexto("descricao")),
+        Math.round(27 * k * escalaTexto("descricao") * fator),
         f => `600 ${f}px ${F_C}`, 1.18)
       : null;
     const fsDesc = ajusteDesc ? ajusteDesc.fs : 0;
@@ -1425,9 +1443,10 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
     topo = medirCompactacao(fatorTexto);
   }
   const escT = escTBase * fatorTexto;
-  const fsAutor = topo.fsAutor, fsDesc = topo.fsDesc, passoDesc = topo.passoDesc;
-  const linhasDesc = topo.linhasDesc;
-  const autorH = topo.autorH, descH = topo.descH;
+  const fsAutor = topo.fsAutor;
+  let fsDesc = topo.fsDesc, passoDesc = topo.passoDesc, descH = topo.descH;
+  let linhasDesc = topo.linhasDesc;
+  const autorH = topo.autorH;
 
   // selo VOTAÇÃO À VISTA
   const sealW = topo.sealW, sealH = topo.sealH;
@@ -1494,6 +1513,31 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   while (!com && ch > Math.round(60 * k) && precisa() > resto) ch -= 3;
   while (fsT > fsTMin && (medir(fsT).length > 4 || precisa() > resto)) fsT = Math.max(fsTMin, fsT - 3);
   while (!com && ch > Math.round(48 * k) && precisa() > resto) ch -= 3;
+
+  if (S.descricao) {
+    const fonteDescInfo = f => `600 ${f}px ${F_C}`;
+    const medirDescInfo = fs => medirTextoEmLinhas(ctx, S.descricao,
+      largT, fs, fonteDescInfo, 1.18);
+    const fsDescMin = Math.max(1, Math.round(4 * k));
+    while (fsDesc > fsDescMin && precisa() > resto) {
+      const medida = medirDescInfo(fsDesc - 1);
+      fsDesc = medida.fs;
+      passoDesc = medida.passo;
+      linhasDesc = medida.linhas;
+      descH = medida.altura + Math.round(11 * k);
+    }
+    if (precisa() > resto) {
+      const excesso = precisa() - resto;
+      const alturaTexto = Math.max(0, descH - Math.round(11 * k));
+      const alturaMax = Math.max(0, alturaTexto - excesso);
+      ctx.font = fonteDescInfo(fsDesc);
+      linhasDesc = limitarLinhasParaAltura(ctx, linhasDesc,
+        alturaMax, passoDesc, largT);
+      descH = linhasDesc.length
+        ? linhasDesc.length * passoDesc + Math.round(11 * k)
+        : 0;
+    }
+  }
 
   // AUTOR da proposta (condensada, preto — uniforme com a descrição)
   if (S.proponente) {
