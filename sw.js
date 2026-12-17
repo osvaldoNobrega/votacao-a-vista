@@ -1,5 +1,5 @@
 ﻿/* Votacao a Vista - service worker (offline) */
-const CACHE = "votacao-a-vista-v12";
+const CACHE = "votacao-a-vista-v14";
 const SHELL = [
   ".",
   "index.html",
