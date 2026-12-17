@@ -283,6 +283,10 @@
         <option value="empate">Forçar: Empate</option>
       </select>
     </label>
+    <label class="campo">Tamanho do resultado
+      <input type="range" id="f-resultado-tamanho" min="25" max="150" step="5" value="100">
+      <div class="dica"><span id="resultado-tamanho-valor">100%</span> do tamanho original</div>
+    </label>
     <label class="campo">Comentário (opcional)
       <textarea id="f-comentario" placeholder="Texto de comentário sobre o resultado"></textarea>
       <div class="dica">Aparece na imagem após o resultado. Nos templates «Comentário»
@@ -363,6 +367,7 @@ const estadoPadrao = () => ({
   tituloEscala: 0.5,
   descricaoEscala: 1,
   comentarioEscala: 1,
+  resultadoEscala: 1,
   descricao: "",
   comentario: "",
   estilo: "infografico",
@@ -461,7 +466,8 @@ const ESCALAS_TEXTO_PADRAO = {
   proponente: 1,
   titulo: 0.5,
   descricao: 1,
-  comentario: 1
+  comentario: 1,
+  resultado: 1
 };
 
 function escalaTexto(nome) {
@@ -473,6 +479,10 @@ function escalaTexto(nome) {
 
 function escalaTitulo() {
   return escalaTexto("titulo");
+}
+
+function fatorTextoCabecalho(fator) {
+  return Math.pow(Math.max(0.3, Math.min(1, fator)), 0.85);
 }
 
 /* ---------------- Editor da grelha ---------------- */
@@ -682,7 +692,8 @@ const CONTROLOS_TAMANHO = [
   ["proponente", "f-proponente-tamanho", "proponente-tamanho-valor"],
   ["titulo", "f-titulo-tamanho", "titulo-tamanho-valor"],
   ["descricao", "f-descricao-tamanho", "descricao-tamanho-valor"],
-  ["comentario", "f-comentario-tamanho", "comentario-tamanho-valor"]
+  ["comentario", "f-comentario-tamanho", "comentario-tamanho-valor"],
+  ["resultado", "f-resultado-tamanho", "resultado-tamanho-valor"]
 ];
 CONTROLOS_TAMANHO.forEach(([nome, id, valorId]) => {
   const campo = $(id), valor = $(valorId);
@@ -883,19 +894,20 @@ function desenharLimpo(ctx, W, H, k, com) {
 
   const medirFluxoLimpo = (fator, ajusteDForcado) => {
     let yy = M;
+    const fatorTopo = fatorTextoCabecalho(fator);
     const fsR = ajustarFonteLargura(ctx, rotulo, W - M * 2 - Math.round(40 * k),
-      Math.round(30 * k * escalaTexto("rotulo") * fator),
+      Math.round(34 * k * escalaTexto("rotulo") * fatorTopo),
       f => `800 ${f}px Arial, sans-serif`, Math.round(12 * k));
     yy += Math.max(Math.round(56 * k), Math.round(fsR * 1.8)) + Math.round(26 * k);
     if (S.referencia) {
       const fsRef = ajustarFonteLargura(ctx, S.referencia, W - M * 2,
-        Math.round(30 * k * escalaTexto("referencia") * fator),
+        Math.round(32 * k * escalaTexto("referencia") * fatorTopo),
         f => `700 ${f}px Arial, sans-serif`, Math.round(12 * k));
       yy += Math.round(fsRef + 12 * k);
     }
     if (S.proponente) {
       const fsProp = ajustarFonteLargura(ctx, S.proponente, W - M * 2,
-        Math.round(28 * k * escalaTexto("proponente") * fator),
+        Math.round(30 * k * escalaTexto("proponente") * fatorTopo),
         f => `400 ${f}px Arial, sans-serif`, Math.round(12 * k));
       yy += Math.round(fsProp + 16 * k);
     }
@@ -920,6 +932,8 @@ function desenharLimpo(ctx, W, H, k, com) {
   while (fatorTexto > 0.3 && medirFluxoLimpo(fatorTexto) > limiteConteudo)
     fatorTexto = Math.max(0.3, fatorTexto - 0.02);
   const escalaLimpo = nome => escalaTexto(nome) * fatorTexto;
+  const escalaLimpoCabecalho = nome =>
+    escalaTexto(nome) * fatorTextoCabecalho(fatorTexto);
   const fonteDescLimpo = f => `400 ${f}px Arial, sans-serif`;
   const medirDescLimpo = fs => medirTextoEmLinhas(ctx, S.descricao, W - M * 2,
     fs, fonteDescLimpo, 4 / 3);
@@ -943,7 +957,7 @@ function desenharLimpo(ctx, W, H, k, com) {
   if ("letterSpacing" in ctx) ctx.letterSpacing = "2px";
   const chipPad = Math.round(20 * k);
   const fsRotulo = ajustarFonteLargura(ctx, rotulo, W - M * 2 - chipPad * 2,
-    Math.round(30 * k * escalaLimpo("rotulo")),
+    Math.round(34 * k * escalaLimpoCabecalho("rotulo")),
     f => `800 ${f}px Arial, sans-serif`, Math.round(12 * k));
   const chipW = ctx.measureText(rotulo).width + chipPad * 2;
   const chipH = Math.max(Math.round(56 * k), Math.round(fsRotulo * 1.8));
@@ -959,7 +973,7 @@ function desenharLimpo(ctx, W, H, k, com) {
   ctx.fillStyle = "#FFFFFF";
   if (S.referencia) {
     const fsRef = ajustarFonteLargura(ctx, S.referencia, W - M * 2,
-      Math.round(30 * k * escalaLimpo("referencia")),
+      Math.round(32 * k * escalaLimpoCabecalho("referencia")),
       f => `700 ${f}px Arial, sans-serif`, Math.round(12 * k));
     ctx.fillText(S.referencia, M, y + fsRef * 0.4);
     y += Math.round(fsRef + 12 * k);
@@ -967,7 +981,7 @@ function desenharLimpo(ctx, W, H, k, com) {
   ctx.fillStyle = "rgba(255,255,255,0.92)";
   if (S.proponente) {
     const fsProp = ajustarFonteLargura(ctx, S.proponente, W - M * 2,
-      Math.round(28 * k * escalaLimpo("proponente")),
+      Math.round(30 * k * escalaLimpoCabecalho("proponente")),
       f => `400 ${f}px Arial, sans-serif`, Math.round(12 * k));
     ctx.fillText(S.proponente, M, y + fsProp * 0.4);
     y += Math.round(fsProp + 16 * k);
@@ -1143,7 +1157,10 @@ function desenharLimpo(ctx, W, H, k, com) {
   const r = resultadoFinal();
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = `800 ${Math.round((com ? 54 : 72) * k)}px Arial, sans-serif`;
+  const fsResLimpo = ajustarFonteLargura(ctx, TEXTO_RESULTADO[r], W - M * 2,
+    Math.round((com ? 46 : 60) * k * escalaTexto("resultado")),
+    f => `800 ${f}px Arial, sans-serif`, Math.round(14 * k));
+  ctx.font = `800 ${fsResLimpo}px Arial, sans-serif`;
   if ("letterSpacing" in ctx) ctx.letterSpacing = "3px";
   ctx.fillText(TEXTO_RESULTADO[r], W / 2, yRes);
   if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
@@ -1355,7 +1372,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const logoH = Math.round(165 * k);
   const logoTop = H - Math.round(34 * k) - logoH;
   const pillH = Math.round(98 * k);
-  const banH = Math.round((com ? 125 : 190) * k);
+  const banH = Math.round((com ? 110 : 170) * k);
   const coment = (S.comentario || "").trim();
   // posição de referência do banner/pill antes de contar o comentário
   const pillY0 = logoTop - Math.round(26 * k) - pillH;
@@ -1375,9 +1392,10 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
     : (nCol > 0 && nLin > 0 ? ch0 + Math.round(48 * k) * nLin + Math.round(34 * k) : 0);
 
   const medirCompactacao = fator => {
+    const fatorTopo = fatorTextoCabecalho(fator);
     const fsRotulo = ajustarFonteLargura(ctx, txtSelo,
       Math.max(80, W - M * 2 - icS - Math.round(92 * k)),
-      Math.round(46 * k * escalaTexto("rotulo") * fator),
+      Math.round(50 * k * escalaTexto("rotulo") * fatorTopo),
       f => `${f}px ${F_M}`, Math.round(18 * k));
     const wTxt = ctx.measureText(txtSelo).width;
     const sealW = wTxt + icS + Math.round(80 * k);
@@ -1389,7 +1407,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
     let fsRef = 0;
     if (S.referencia) {
       fsRef = ajustarFonteLargura(ctx, S.referencia.toUpperCase(), largT,
-        Math.round(36 * k * escalaTexto("referencia") * fator),
+        Math.round(40 * k * escalaTexto("referencia") * fatorTopo),
         f => `${f}px ${F_B}`, Math.round(14 * k));
       alturaTopo += Math.round(fsRef + 14 * k);
     }
@@ -1398,7 +1416,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
     if (S.data) {
       fsData = ajustarFonteLargura(ctx, dataFormatada(),
         largT - Math.round(48 * k),
-        Math.round(34 * k * escalaTexto("data") * fator),
+        Math.round(38 * k * escalaTexto("data") * fatorTopo),
         f => `700 ${f}px ${F_C}`, Math.round(14 * k));
       alturaData = Math.max(fsData, Math.round(36 * k));
       alturaTopo += Math.round(alturaData + 12 * k);
@@ -1407,7 +1425,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
 
     const fsAutor = S.proponente
       ? ajustarFonteLargura(ctx, S.proponente.toUpperCase(), largT,
-        Math.round(34 * k * escalaTexto("proponente") * fator),
+        Math.round(38 * k * escalaTexto("proponente") * fatorTopo),
         f => `600 ${f}px ${F_C}`, Math.round(14 * k))
       : 0;
     const ajusteDesc = S.descricao
@@ -1469,10 +1487,11 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
     y += Math.round(topo.fsRef + 14 * k);
   }
   if (S.data) {
-    icoCalendario(ctx, M, y - Math.round(18 * k), Math.round(36 * k), "#FFFFFF");
+    const icData = Math.max(Math.round(36 * k), Math.round(topo.fsData * 0.95));
+    icoCalendario(ctx, M, y - icData / 2, icData, "#FFFFFF");
     ctx.fillStyle = "#FFFFFF";
     ctx.font = `700 ${topo.fsData}px ${F_C}`;
-    ctx.fillText(dataFormatada(), M + Math.round(48 * k), y);
+    ctx.fillText(dataFormatada(), M + icData + Math.round(12 * k), y);
     y += Math.round(topo.alturaData + 12 * k);
   }
   y += Math.round(12 * k);
@@ -1662,12 +1681,26 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const partesRes = TEXTO_RESULTADO[r].split(" ");
   const linha1 = partesRes.slice(0, -1).join(" ");
   const linha2 = partesRes[partesRes.length - 1];
-  ctx.font = `${Math.round((com ? 58 : 88) * k)}px ${F_M}`;
-  const w2 = ctx.measureText(linha2).width;
-  ctx.font = `${Math.round((com ? 32 : 46) * k)}px ${F_M}`;
-  const w1 = linha1 ? ctx.measureText(linha1).width : 0;
-  const circR = Math.round((com ? 42 : 58) * k);
-  const banW = circR * 2 + Math.round(36 * k) + Math.max(w1, w2) + Math.round(110 * k);
+  const escalaRes = escalaTexto("resultado");
+  let fsRes1 = Math.max(1, Math.round((com ? 28 : 40) * k * escalaRes));
+  let fsRes2 = Math.max(1, Math.round((com ? 50 : 74) * k * escalaRes));
+  const medirLarguraRes = (f, txt) => {
+    ctx.font = `${f}px ${F_M}`;
+    return txt ? ctx.measureText(txt).width : 0;
+  };
+  const circR = Math.round((com ? 32 : 44) * k * (0.75 + 0.25 * escalaRes));
+  let w1 = medirLarguraRes(fsRes1, linha1);
+  let w2 = medirLarguraRes(fsRes2, linha2);
+  const larguraFixaRes = circR * 2 + Math.round(30 * k) + Math.round(90 * k);
+  const larguraTextoMax = W - M * 2 - larguraFixaRes;
+  if (Math.max(w1, w2) > larguraTextoMax) {
+    const fatorLargura = larguraTextoMax / Math.max(w1, w2);
+    fsRes1 = Math.max(1, Math.floor(fsRes1 * fatorLargura));
+    fsRes2 = Math.max(1, Math.floor(fsRes2 * fatorLargura));
+    w1 = medirLarguraRes(fsRes1, linha1);
+    w2 = medirLarguraRes(fsRes2, linha2);
+  }
+  const banW = larguraFixaRes + Math.max(w1, w2);
   const bx = (W - banW) / 2;
   const banHH = imgBanner.naturalWidth
     ? banW * imgBanner.naturalHeight / imgBanner.naturalWidth
@@ -1677,19 +1710,19 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
                   banY + banH / 2 - banHH / 2, banW + Math.round(28 * k), banHH);
   else
     pincelada(ctx, bx, banY, banW, banH, NAVY, 23);
-  const circCX = bx + circR + Math.round(38 * k);
+  const circCX = bx + circR + Math.round(32 * k);
   const circCY = banY + banH / 2;
   const tipoRes = r === "aprovada" ? "check" : (r === "rejeitada" ? "x" : "menos");
   icoCirculo(ctx, circCX, circCY, circR, tipoRes, ACC, "#FFFFFF");
-  const tx = circCX + circR + Math.round(34 * k);
+  const tx = circCX + circR + Math.round(28 * k);
   ctx.textAlign = "left";
   if (linha1) {
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = `${Math.round((com ? 32 : 46) * k)}px ${F_M}`;
+    ctx.font = `${fsRes1}px ${F_M}`;
     ctx.fillText(linha1, tx, banY + banH * 0.30);
   }
   ctx.fillStyle = ACC;
-  ctx.font = `${Math.round((com ? 58 : 88) * k)}px ${F_M}`;
+  ctx.font = `${fsRes2}px ${F_M}`;
   ctx.fillText(linha2, tx, banY + banH * (linha1 ? 0.66 : 0.52));
 
   // pill de totais (ausente nos templates de comentário)
