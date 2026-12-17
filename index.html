@@ -229,7 +229,8 @@
       <div class="dica"><span id="titulo-tamanho-valor">50%</span> do tamanho original</div>
     </label>
     <label class="campo">Descrição breve (opcional)
-      <textarea id="f-descricao" placeholder="Texto secundário, se necessário" maxlength="200"></textarea>
+      <textarea id="f-descricao" placeholder="Texto secundário, se necessário" maxlength="400" rows="4"></textarea>
+      <div class="dica">Até 4 linhas na imagem; use Enter para mudar de linha.</div>
     </label>
     <label class="campo">Tamanho da descrição
       <input type="range" id="f-descricao-tamanho" min="25" max="150" step="5" value="100">
@@ -668,11 +669,20 @@ document.getElementById("btn-add-linha").onclick = () => {
 /* ---------------- Campos simples + pré-visualização ---------------- */
 
 const $ = id => document.getElementById(id);
+function limitarLinhasCampo(valor, maxLinhas) {
+  const partes = String(valor).replace(/\r\n?/g, "\n").split("\n");
+  return partes.length > maxLinhas ? partes.slice(0, maxLinhas).join("\n") : valor;
+}
 [["f-rotulo","rotulo"],["f-referencia","referencia"],
  ["f-proponente","proponente"],["f-titulo","titulo"],["f-descricao","descricao"],
  ["f-comentario","comentario"]].forEach(([id, k]) => {
+  if (k === "descricao") S[k] = limitarLinhasCampo(S[k], 4);
   $(id).value = S[k];
-  $(id).oninput = () => { S[k] = $(id).value; guardar(); };
+  $(id).oninput = () => {
+    if (k === "descricao") $(id).value = limitarLinhasCampo($(id).value, 4);
+    S[k] = $(id).value;
+    guardar();
+  };
 });
 const CONTROLOS_TAMANHO = [
   ["rotulo", "f-rotulo-tamanho", "rotulo-tamanho-valor"],
@@ -745,27 +755,46 @@ function dimensoes() {
 }
 
 function wrapTexto(ctx, texto, maxLarg) {
-  const palavras = String(texto).split(/\s+/).filter(Boolean);
+  const normalizado = String(texto).replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g, "");
   const linhas = [];
-  let cur = "";
-  for (const p of palavras) {
-    // palavra demasiado comprida: partir por caracteres
-    if (ctx.measureText(p).width > maxLarg) {
-      if (cur) { linhas.push(cur); cur = ""; }
-      let pedaco = "";
-      for (const ch of p) {
-        if (ctx.measureText(pedaco + ch).width <= maxLarg || !pedaco) pedaco += ch;
-        else { linhas.push(pedaco); pedaco = ch; }
-      }
-      cur = pedaco;
+  if (!normalizado) return linhas;
+  for (const parte of normalizado.split("\n")) {
+    const palavras = parte.split(/\s+/).filter(Boolean);
+    if (!palavras.length) {
+      linhas.push("");
       continue;
     }
-    const t = cur ? cur + " " + p : p;
-    if (ctx.measureText(t).width <= maxLarg || !cur) cur = t;
-    else { linhas.push(cur); cur = p; }
+    let cur = "";
+    for (const p of palavras) {
+      // palavra demasiado comprida: partir por caracteres
+      if (ctx.measureText(p).width > maxLarg) {
+        if (cur) { linhas.push(cur); cur = ""; }
+        let pedaco = "";
+        for (const ch of p) {
+          if (ctx.measureText(pedaco + ch).width <= maxLarg || !pedaco) pedaco += ch;
+          else { linhas.push(pedaco); pedaco = ch; }
+        }
+        cur = pedaco;
+        continue;
+      }
+      const t = cur ? cur + " " + p : p;
+      if (ctx.measureText(t).width <= maxLarg || !cur) cur = t;
+      else { linhas.push(cur); cur = p; }
+    }
+    if (cur) linhas.push(cur);
   }
-  if (cur) linhas.push(cur);
   return linhas;
+}
+
+function limitarLinhasComReticencias(ctx, linhas, maxLinhas, larguraMax) {
+  const limitadas = linhas.slice(0, maxLinhas);
+  if (linhas.length <= maxLinhas || !limitadas.length) return limitadas;
+  const ultima = limitadas.length - 1;
+  let base = (limitadas[ultima] || "").trimEnd();
+  while (base && ctx.measureText(base + "…").width > larguraMax)
+    base = base.slice(0, -1).trimEnd();
+  limitadas[ultima] = base + "…";
+  return limitadas;
 }
 
 function ajustarFonteLargura(ctx, texto, larguraMax, tamanho, definirFonte, minimo) {
@@ -789,7 +818,12 @@ function ajustarFonteLinhas(ctx, texto, larguraMax, tamanho, definirFonte, maxLi
   };
   while (fs > min && medir(fs).length > maxLinhas) fs -= 1;
   ctx.font = definirFonte(fs);
-  return { fs, linhas: medir(fs).slice(0, maxLinhas) };
+  const todas = medir(fs);
+  return {
+    fs,
+    linhas: limitarLinhasComReticencias(ctx, todas, maxLinhas, larguraMax),
+    totalLinhas: todas.length
+  };
 }
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -869,7 +903,7 @@ function desenharLimpo(ctx, W, H, k, com) {
     if (S.descricao) {
       const ajusteD = ajustarFonteLinhas(ctx, S.descricao, W - M * 2,
         Math.round(30 * k * escalaTexto("descricao") * fator),
-        f => `400 ${f}px Arial, sans-serif`, 2, Math.round(12 * k));
+        f => `400 ${f}px Arial, sans-serif`, 4, Math.round(12 * k));
       yy += ajusteD.linhas.length * Math.max(1, Math.round(ajusteD.fs * 4 / 3)) + Math.round(8 * k);
     }
     yy += Math.round(28 * k);
@@ -935,7 +969,7 @@ function desenharLimpo(ctx, W, H, k, com) {
     ctx.fillStyle = "rgba(255,255,255,0.9)";
     const ajusteDesc = ajustarFonteLinhas(ctx, S.descricao, W - M * 2,
       Math.round(30 * k * escalaLimpo("descricao")),
-      f => `400 ${f}px Arial, sans-serif`, 2, Math.round(12 * k));
+      f => `400 ${f}px Arial, sans-serif`, 4, Math.round(12 * k));
     const linhasDesc = ajusteDesc.linhas;
     const altDesc = Math.max(1, Math.round(ajusteDesc.fs * 4 / 3));
     linhasDesc.forEach((l, i) => ctx.fillText(l, M, y + i * altDesc));
@@ -1355,16 +1389,19 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
         Math.round(34 * k * escalaTexto("proponente") * fator),
         f => `600 ${f}px ${F_C}`, Math.round(14 * k))
       : 0;
-    const fsDesc = S.descricao
-      ? ajustarFonteLargura(ctx, S.descricao, largT,
+    const ajusteDesc = S.descricao
+      ? ajustarFonteLinhas(ctx, S.descricao, largT,
         Math.round(27 * k * escalaTexto("descricao") * fator),
-        f => `600 ${f}px ${F_C}`, Math.round(12 * k))
-      : 0;
+        f => `600 ${f}px ${F_C}`, 4, Math.round(12 * k))
+      : null;
+    const fsDesc = ajusteDesc ? ajusteDesc.fs : 0;
+    const passoDesc = ajusteDesc ? Math.max(1, Math.round(fsDesc * 1.18)) : 0;
     return {
       fator, fsRotulo, wTxt, sealW, sealH, alturaTopo, fsRef, fsData, alturaData,
-      fsAutor, fsDesc,
+      fsAutor, fsDesc, passoDesc,
+      linhasDesc: ajusteDesc ? ajusteDesc.linhas : [],
       autorH: S.proponente ? Math.round(fsAutor + 16 * k) : 0,
-      descH: S.descricao ? Math.round(fsDesc + 11 * k) : 0
+      descH: ajusteDesc ? ajusteDesc.linhas.length * passoDesc + Math.round(11 * k) : 0
     };
   };
 
@@ -1385,7 +1422,8 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
     topo = medirCompactacao(fatorTexto);
   }
   const escT = escTBase * fatorTexto;
-  const fsAutor = topo.fsAutor, fsDesc = topo.fsDesc;
+  const fsAutor = topo.fsAutor, fsDesc = topo.fsDesc, passoDesc = topo.passoDesc;
+  const linhasDesc = topo.linhasDesc;
   const autorH = topo.autorH, descH = topo.descH;
 
   // selo VOTAÇÃO À VISTA
@@ -1476,7 +1514,9 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   if (S.descricao) {
     ctx.fillStyle = "rgba(255,255,255,0.92)";
     ctx.font = `600 ${fsDesc}px ${F_C}`;
-    ctx.fillText(S.descricao, M, y);
+    ctx.textBaseline = "top";
+    linhasDesc.forEach((l, i) => ctx.fillText(l, M, y + i * passoDesc));
+    ctx.textBaseline = "middle";
     y += descH;
   }
   y += Math.round(18 * k);
