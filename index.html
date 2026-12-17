@@ -196,14 +196,30 @@
       <input type="text" id="f-rotulo" value="VOTAÇÃO À VISTA" maxlength="40">
       <div class="dica">Ex.: VOTAÇÃO À VISTA · ASSEMBLEIA MUNICIPAL</div>
     </label>
+    <label class="campo">Tamanho do selo
+      <input type="range" id="f-rotulo-tamanho" min="25" max="150" step="5" value="100">
+      <div class="dica"><span id="rotulo-tamanho-valor">100%</span> do tamanho original</div>
+    </label>
     <label class="campo">Referência
       <input type="text" id="f-referencia" placeholder="Ex.: Proposta nº 3" maxlength="80">
+    </label>
+    <label class="campo">Tamanho da referência
+      <input type="range" id="f-referencia-tamanho" min="25" max="150" step="5" value="100">
+      <div class="dica"><span id="referencia-tamanho-valor">100%</span> do tamanho original</div>
     </label>
     <label class="campo">Data
       <input type="date" id="f-data">
     </label>
+    <label class="campo">Tamanho da data
+      <input type="range" id="f-data-tamanho" min="25" max="150" step="5" value="100">
+      <div class="dica"><span id="data-tamanho-valor">100%</span> do tamanho original</div>
+    </label>
     <label class="campo">Autor da proposta
       <input type="text" id="f-proponente" placeholder="Ex.: Proposta JSD" maxlength="100">
+    </label>
+    <label class="campo">Tamanho do autor
+      <input type="range" id="f-proponente-tamanho" min="25" max="150" step="5" value="100">
+      <div class="dica"><span id="proponente-tamanho-valor">100%</span> do tamanho original</div>
     </label>
     <label class="campo">Título da votação
       <textarea id="f-titulo" placeholder="Ex.: Regulação do acesso ao SNS por estrangeiros não residentes" maxlength="200"></textarea>
@@ -214,6 +230,10 @@
     </label>
     <label class="campo">Descrição breve (opcional)
       <textarea id="f-descricao" placeholder="Texto secundário, se necessário" maxlength="200"></textarea>
+    </label>
+    <label class="campo">Tamanho da descrição
+      <input type="range" id="f-descricao-tamanho" min="25" max="150" step="5" value="100">
+      <div class="dica"><span id="descricao-tamanho-valor">100%</span> do tamanho original</div>
     </label>
   </section>
 
@@ -267,6 +287,10 @@
       <div class="dica">Aparece na imagem após o resultado. Nos templates «Comentário»
       substitui a grelha de votos.</div>
     </label>
+    <label class="campo">Tamanho do comentário
+      <input type="range" id="f-comentario-tamanho" min="25" max="150" step="5" value="100">
+      <div class="dica"><span id="comentario-tamanho-valor">100%</span> do tamanho original</div>
+    </label>
     <div class="resultado-prev" id="prev-resultado">—</div>
     <div class="contagem" id="prev-contagem"></div>
     <button class="primario" id="btn-gerar" type="button">Gerar imagem</button>
@@ -300,10 +324,11 @@ const ORANGE_XD= "#B96A05";
 /* ---------------- Estado ---------------- */
 
 const LS_KEY = "votacao-a-vista-v1";
-const VERSAO_COLUNAS = 4;
+const VERSAO_COLUNAS = 5;
 const COLUNAS_PADRAO = [
-  { nome: "PSD", eleitos: 5 },
-  { nome: "PS", eleitos: 2 },
+  { nome: "PSD", eleitos: 13 },
+  { nome: "PS", eleitos: 6 },
+  { nome: "CHEGA", eleitos: 2 },
   { nome: "J. F. A-dos-Negros", eleitos: 1 },
   { nome: "J. F. Amoreira", eleitos: 1 },
   { nome: "J. F. Gaeiras", eleitos: 1 },
@@ -313,9 +338,15 @@ const COLUNAS_PADRAO = [
   { nome: "J. F. Vau", eleitos: 1 }
 ];
 const colunasPadrao = () => COLUNAS_PADRAO.map(col => ({ ...col }));
+const nomeColunaNormalizado = nome => String(nome || "").trim().toUpperCase();
 const preencherEleitosPadrao = colunas => colunas.map(col => {
-  const padrao = COLUNAS_PADRAO.find(p => p.nome === col.nome);
-  return padrao && col.eleitos == null ? { ...col, eleitos: padrao.eleitos } : col;
+  const padrao = COLUNAS_PADRAO.find(p => nomeColunaNormalizado(p.nome) === nomeColunaNormalizado(col.nome));
+  if (!padrao) return col;
+  const nome = nomeColunaNormalizado(col.nome);
+  if (col.eleitos == null) return { ...col, eleitos: padrao.eleitos };
+  if (nome === "PSD" && col.eleitos === 5) return { ...col, eleitos: 13 };
+  if (nome === "PS" && col.eleitos === 2) return { ...col, eleitos: 6 };
+  return col;
 });
 
 const estadoPadrao = () => ({
@@ -324,7 +355,13 @@ const estadoPadrao = () => ({
   data: "",
   proponente: "",
   titulo: "",
+  rotuloEscala: 1,
+  referenciaEscala: 1,
+  dataEscala: 1,
+  proponenteEscala: 1,
   tituloEscala: 0.5,
+  descricaoEscala: 1,
+  comentarioEscala: 1,
   descricao: "",
   comentario: "",
   estilo: "infografico",
@@ -349,18 +386,24 @@ try {
         S.votos = S.linhas.map(() => []);
       } else {
         let colunas = guardado.colunas.map(col => ({ ...col }));
-        const votos = Array.isArray(guardado.votos)
+        const votosGuardados = Array.isArray(guardado.votos)
           ? guardado.votos.map(linha => Array.isArray(linha) ? [...linha] : [])
           : [];
-        for (let ci = colunas.length - 1; ci >= 0; ci--) {
-          if (String(colunas[ci].nome || "").trim().toUpperCase() === "CHEGA") {
-            colunas.splice(ci, 1);
-            votos.forEach(linha => linha.splice(ci, 1));
-          }
-        }
         colunas = preencherEleitosPadrao(colunas);
+        const votos = S.linhas.map((_, i) => {
+          const linha = votosGuardados[i] ? [...votosGuardados[i]] : [];
+          while (linha.length < colunas.length) linha.push(0);
+          return linha.slice(0, colunas.length);
+        });
+        if (!colunas.some(col => nomeColunaNormalizado(col.nome) === "CHEGA")) {
+          const idxPS = colunas.findIndex(col => nomeColunaNormalizado(col.nome) === "PS");
+          const idxJF = colunas.findIndex(col => nomeColunaNormalizado(col.nome).startsWith("J. F."));
+          const idx = idxPS >= 0 ? idxPS + 1 : (idxJF >= 0 ? idxJF : colunas.length);
+          colunas.splice(idx, 0, { nome: "CHEGA", eleitos: 2 });
+          votos.forEach(linha => linha.splice(idx, 0, 0));
+        }
         S.colunas = colunas;
-        S.votos = S.linhas.map((_, i) => votos[i] || []);
+        S.votos = votos;
       }
       S.versaoColunas = VERSAO_COLUNAS;
       guardar();
@@ -410,9 +453,25 @@ function dataFormatada() {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : (S.data || "");
 }
 
+const ESCALAS_TEXTO_PADRAO = {
+  rotulo: 1,
+  referencia: 1,
+  data: 1,
+  proponente: 1,
+  titulo: 0.5,
+  descricao: 1,
+  comentario: 1
+};
+
+function escalaTexto(nome) {
+  const padrao = ESCALAS_TEXTO_PADRAO[nome] || 1;
+  const bruto = S[nome + "Escala"];
+  const n = Number(bruto);
+  return bruto == null || !Number.isFinite(n) ? padrao : Math.min(1.5, Math.max(0.25, n));
+}
+
 function escalaTitulo() {
-  const n = Number(S.tituloEscala);
-  return Number.isFinite(n) ? Math.min(1.5, Math.max(0.25, n)) : 0.5;
+  return escalaTexto("titulo");
 }
 
 /* ---------------- Editor da grelha ---------------- */
@@ -615,19 +674,33 @@ const $ = id => document.getElementById(id);
   $(id).value = S[k];
   $(id).oninput = () => { S[k] = $(id).value; guardar(); };
 });
-const fTituloTamanho = $("f-titulo-tamanho");
-const tituloTamanhoValor = $("titulo-tamanho-valor");
-const atualizarTituloTamanho = () => {
-  const pct = Math.round(escalaTitulo() * 100);
-  fTituloTamanho.value = String(pct);
-  tituloTamanhoValor.textContent = pct + "%";
-};
-atualizarTituloTamanho();
-fTituloTamanho.oninput = () => {
-  S.tituloEscala = Math.max(25, Math.min(150, parseInt(fTituloTamanho.value, 10) || 50)) / 100;
-  tituloTamanhoValor.textContent = Math.round(S.tituloEscala * 100) + "%";
-  guardar();
-};
+const CONTROLOS_TAMANHO = [
+  ["rotulo", "f-rotulo-tamanho", "rotulo-tamanho-valor"],
+  ["referencia", "f-referencia-tamanho", "referencia-tamanho-valor"],
+  ["data", "f-data-tamanho", "data-tamanho-valor"],
+  ["proponente", "f-proponente-tamanho", "proponente-tamanho-valor"],
+  ["titulo", "f-titulo-tamanho", "titulo-tamanho-valor"],
+  ["descricao", "f-descricao-tamanho", "descricao-tamanho-valor"],
+  ["comentario", "f-comentario-tamanho", "comentario-tamanho-valor"]
+];
+CONTROLOS_TAMANHO.forEach(([nome, id, valorId]) => {
+  const campo = $(id), valor = $(valorId);
+  const atualizar = () => {
+    const pct = Math.round(escalaTexto(nome) * 100);
+    campo.value = String(pct);
+    valor.textContent = pct + "%";
+  };
+  atualizar();
+  campo.oninput = () => {
+    const bruto = parseInt(campo.value, 10);
+    const pct = Number.isFinite(bruto)
+      ? Math.max(25, Math.min(150, bruto))
+      : Math.round(ESCALAS_TEXTO_PADRAO[nome] * 100);
+    S[nome + "Escala"] = pct / 100;
+    valor.textContent = pct + "%";
+    guardar();
+  };
+});
 // data: o input tipo date guarda AAAA-MM-DD; converte texto antigo dd/mm/aaaa
 const fData = $("f-data");
 const mDataAntiga = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/.exec(S.data || "");
@@ -695,6 +768,30 @@ function wrapTexto(ctx, texto, maxLarg) {
   return linhas;
 }
 
+function ajustarFonteLargura(ctx, texto, larguraMax, tamanho, definirFonte, minimo) {
+  let fs = Math.max(1, Math.round(tamanho));
+  const min = Math.max(1, Math.round(minimo || 1));
+  const cabe = () => {
+    ctx.font = definirFonte(fs);
+    return ctx.measureText(texto).width <= larguraMax;
+  };
+  while (fs > min && !cabe()) fs -= 1;
+  ctx.font = definirFonte(fs);
+  return fs;
+}
+
+function ajustarFonteLinhas(ctx, texto, larguraMax, tamanho, definirFonte, maxLinhas, minimo) {
+  let fs = Math.max(1, Math.round(tamanho));
+  const min = Math.max(1, Math.round(minimo || 1));
+  const medir = f => {
+    ctx.font = definirFonte(f);
+    return wrapTexto(ctx, texto, larguraMax);
+  };
+  while (fs > min && medir(fs).length > maxLinhas) fs -= 1;
+  ctx.font = definirFonte(fs);
+  return { fs, linhas: medir(fs).slice(0, maxLinhas) };
+}
+
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -745,11 +842,54 @@ function desenharLimpo(ctx, W, H, k, com) {
 
   // Chip do rótulo
   const rotulo = (S.rotulo || "VOTAÇÃO").toUpperCase();
-  ctx.font = `800 ${Math.round(30 * k)}px Arial, sans-serif`;
+
+  const medirFluxoLimpo = fator => {
+    let yy = M;
+    const fsR = ajustarFonteLargura(ctx, rotulo, W - M * 2 - Math.round(40 * k),
+      Math.round(30 * k * escalaTexto("rotulo") * fator),
+      f => `800 ${f}px Arial, sans-serif`, Math.round(12 * k));
+    yy += Math.max(Math.round(56 * k), Math.round(fsR * 1.8)) + Math.round(26 * k);
+    if (S.referencia) {
+      const fsRef = ajustarFonteLargura(ctx, S.referencia, W - M * 2,
+        Math.round(30 * k * escalaTexto("referencia") * fator),
+        f => `700 ${f}px Arial, sans-serif`, Math.round(12 * k));
+      yy += Math.round(fsRef + 12 * k);
+    }
+    if (S.proponente) {
+      const fsProp = ajustarFonteLargura(ctx, S.proponente, W - M * 2,
+        Math.round(28 * k * escalaTexto("proponente") * fator),
+        f => `400 ${f}px Arial, sans-serif`, Math.round(12 * k));
+      yy += Math.round(fsProp + 16 * k);
+    }
+    yy += Math.round(16 * k);
+    const ajusteT = ajustarFonteLinhas(ctx, S.titulo || "Título da votação", W - M * 2,
+      Math.round(62 * k * escalaTitulo() * fator),
+      f => `800 ${f}px Arial, sans-serif`, 3, Math.round(14 * k));
+    yy += ajusteT.linhas.length * Math.max(1, Math.round(ajusteT.fs * 72 / 62)) + Math.round(10 * k);
+    if (S.descricao) {
+      const ajusteD = ajustarFonteLinhas(ctx, S.descricao, W - M * 2,
+        Math.round(30 * k * escalaTexto("descricao") * fator),
+        f => `400 ${f}px Arial, sans-serif`, 2, Math.round(12 * k));
+      yy += ajusteD.linhas.length * Math.max(1, Math.round(ajusteD.fs * 4 / 3)) + Math.round(8 * k);
+    }
+    yy += Math.round(28 * k);
+    if (!com && S.colunas.length > 0 && S.linhas.length > 0)
+      yy += Math.round(118 * k) + Math.round(96 * k) * S.linhas.length;
+    return yy;
+  };
+  const limiteConteudo = H - Math.round((com ? 500 : 391) * k);
+  let fatorTexto = 1;
+  while (fatorTexto > 0.3 && medirFluxoLimpo(fatorTexto) > limiteConteudo)
+    fatorTexto = Math.max(0.3, fatorTexto - 0.02);
+  const escalaLimpo = nome => escalaTexto(nome) * fatorTexto;
+
   if ("letterSpacing" in ctx) ctx.letterSpacing = "2px";
   const chipPad = Math.round(20 * k);
+  const fsRotulo = ajustarFonteLargura(ctx, rotulo, W - M * 2 - chipPad * 2,
+    Math.round(30 * k * escalaLimpo("rotulo")),
+    f => `800 ${f}px Arial, sans-serif`, Math.round(12 * k));
   const chipW = ctx.measureText(rotulo).width + chipPad * 2;
-  const chipH = Math.round(56 * k);
+  const chipH = Math.max(Math.round(56 * k), Math.round(fsRotulo * 1.8));
   ctx.fillStyle = "#FFFFFF";
   roundRect(ctx, M, y, chipW, chipH, chipH / 2); ctx.fill();
   ctx.fillStyle = ORANGE_D;
@@ -760,30 +900,44 @@ function desenharLimpo(ctx, W, H, k, com) {
 
   // Referência + proponente
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = `700 ${Math.round(30 * k)}px Arial, sans-serif`;
-  if (S.referencia) { ctx.fillText(S.referencia, M, y + 12); y += Math.round(42 * k); }
+  if (S.referencia) {
+    const fsRef = ajustarFonteLargura(ctx, S.referencia, W - M * 2,
+      Math.round(30 * k * escalaLimpo("referencia")),
+      f => `700 ${f}px Arial, sans-serif`, Math.round(12 * k));
+    ctx.fillText(S.referencia, M, y + fsRef * 0.4);
+    y += Math.round(fsRef + 12 * k);
+  }
   ctx.fillStyle = "rgba(255,255,255,0.92)";
-  ctx.font = `400 ${Math.round(28 * k)}px Arial, sans-serif`;
-  if (S.proponente) { ctx.fillText(S.proponente, M, y + 12); y += Math.round(44 * k); }
+  if (S.proponente) {
+    const fsProp = ajustarFonteLargura(ctx, S.proponente, W - M * 2,
+      Math.round(28 * k * escalaLimpo("proponente")),
+      f => `400 ${f}px Arial, sans-serif`, Math.round(12 * k));
+    ctx.fillText(S.proponente, M, y + fsProp * 0.4);
+    y += Math.round(fsProp + 16 * k);
+  }
   y += Math.round(16 * k);
 
   // Título
-  const escT = escalaTitulo();
+  const escT = escalaTitulo() * fatorTexto;
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = `800 ${Math.round(62 * k * escT)}px Arial, sans-serif`;
   ctx.textBaseline = "top";
   const titulo = S.titulo || "Título da votação";
-  const linhasTit = wrapTexto(ctx, titulo, W - M * 2).slice(0, 3);
-  const altLinhaTit = Math.round(72 * k * escT);
+  const ajusteTitulo = ajustarFonteLinhas(ctx, titulo, W - M * 2,
+    Math.round(62 * k * escT),
+    f => `800 ${f}px Arial, sans-serif`, 3, Math.round(14 * k));
+  const linhasTit = ajusteTitulo.linhas;
+  const altLinhaTit = Math.max(1, Math.round(ajusteTitulo.fs * 72 / 62));
   linhasTit.forEach((l, i) => ctx.fillText(l, M, y + i * altLinhaTit));
   y += linhasTit.length * altLinhaTit + Math.round(10 * k);
 
   // Descrição
   if (S.descricao) {
     ctx.fillStyle = "rgba(255,255,255,0.9)";
-    ctx.font = `400 ${Math.round(30 * k)}px Arial, sans-serif`;
-    const linhasDesc = wrapTexto(ctx, S.descricao, W - M * 2).slice(0, 2);
-    const altDesc = Math.round(40 * k);
+    const ajusteDesc = ajustarFonteLinhas(ctx, S.descricao, W - M * 2,
+      Math.round(30 * k * escalaLimpo("descricao")),
+      f => `400 ${f}px Arial, sans-serif`, 2, Math.round(12 * k));
+    const linhasDesc = ajusteDesc.linhas;
+    const altDesc = Math.max(1, Math.round(ajusteDesc.fs * 4 / 3));
     linhasDesc.forEach((l, i) => ctx.fillText(l, M, y + i * altDesc));
     y += linhasDesc.length * altDesc + Math.round(8 * k);
   }
@@ -893,13 +1047,13 @@ function desenharLimpo(ctx, W, H, k, com) {
   // ---- Zona inferior: resultado + logo ----
   const coment = (S.comentario || "").trim();
   const logoTop = H - Math.round(195 * k);
-  let linhasCom = [], comFs = Math.round(28 * k);
+  let linhasCom = [], comFs = Math.round(28 * k * escalaLimpo("comentario"));
   let bandaTopo, yRes = 0, yCont = 0, yComBase = 0;
   if (com) {
     // cartão de comentário ocupa o espaço livre até à banda inferior
     bandaTopo = Math.max(H - Math.round(300 * k), y + Math.round(200 * k));
     desenharCartaoComentario(ctx, M, y + Math.round(30 * k), W - M * 2,
-      bandaTopo - Math.round(40 * k) - y - Math.round(30 * k), k);
+      bandaTopo - Math.round(40 * k) - y - Math.round(30 * k), k, fatorTexto);
     yRes = bandaTopo + Math.round(88 * k);
   } else {
     // resultado/contagem/comentário ancorados ao topo do logo — um
@@ -974,7 +1128,7 @@ const NAVY = "#23262E", CREAM = "#F9F0E4", ACC = "#F4570F", INK = "#1B1B22";
 const F_M = "'Permanent Marker'", F_B = "'Archivo Black'", F_C = "'Barlow Condensed'";
 
 /* Cartão creme com o comentário centrado (templates "Comentário") */
-function desenharCartaoComentario(ctx, x, y, w, h, k) {
+function desenharCartaoComentario(ctx, x, y, w, h, k, fatorTexto = 1) {
   const txt = (S.comentario || "").trim();
   h = Math.max(h, Math.round(60 * k));
   ctx.save();
@@ -983,7 +1137,7 @@ function desenharCartaoComentario(ctx, x, y, w, h, k) {
   const pad = Math.round(36 * k);
   const alvo = txt || "Escreva o seu comentário…";
   const medir = f => { ctx.font = `600 ${f}px ${F_C}`; return wrapTexto(ctx, alvo, w - pad * 2); };
-  let fs = Math.round(46 * k);
+  let fs = Math.round(46 * k * escalaTexto("comentario") * fatorTexto);
   while (fs > Math.round(20 * k) && medir(fs).length * fs * 1.18 > h - pad * 2) fs -= 2;
   const todas = medir(fs);
   const maxLin = Math.max(1, Math.floor((h - pad * 2) / (fs * 1.18)));
@@ -1139,7 +1293,8 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   }
 
   ctx.textAlign = "left"; ctx.textBaseline = "middle";
-  let y = Math.round(58 * k);
+  const yInicial = Math.round(58 * k);
+  let y = yInicial;
 
   // geometria do bloco inferior (ancorado em baixo)
   const logoH = Math.round(165 * k);
@@ -1151,15 +1306,90 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const pillY0 = logoTop - Math.round(26 * k) - pillH;
   const banY0 = (com ? logoTop : pillY0) - Math.round(26 * k) - banH;
 
-  // selo VOTAÇÃO À VISTA
   const txtSelo = (S.rotulo || "VOTAÇÃO À VISTA").toUpperCase();
-  ctx.font = `${Math.round(46 * k)}px ${F_M}`;
-  const wTxt = ctx.measureText(txtSelo).width;
   const icS = Math.round(54 * k);
-  const sealW = wTxt + icS + Math.round(80 * k);
-  const sealH = imgSelo.naturalWidth
-    ? sealW * imgSelo.naturalHeight / imgSelo.naturalWidth
-    : Math.round(82 * k);
+  const nCol = S.colunas.length, nLin = S.linhas.length;
+  const cw0 = Math.round(285 * k);
+  const ch0 = Math.round(88 * k);
+  const largT = W - M * 2;
+  const titulo = S.titulo || "Título da votação";
+  const medir = f => { ctx.font = `${f}px ${F_B}`; return wrapTexto(ctx, titulo, largT); };
+  const fsTMin = Math.round(14 * k);
+  const alturaGrelhaMin = com
+    ? Math.round(160 * k)
+    : (nCol > 0 && nLin > 0 ? ch0 + Math.round(48 * k) * nLin + Math.round(34 * k) : 0);
+
+  const medirCompactacao = fator => {
+    const fsRotulo = ajustarFonteLargura(ctx, txtSelo,
+      Math.max(80, W - M * 2 - icS - Math.round(92 * k)),
+      Math.round(46 * k * escalaTexto("rotulo") * fator),
+      f => `${f}px ${F_M}`, Math.round(18 * k));
+    const wTxt = ctx.measureText(txtSelo).width;
+    const sealW = wTxt + icS + Math.round(80 * k);
+    const sealH = imgSelo.naturalWidth
+      ? sealW * imgSelo.naturalHeight / imgSelo.naturalWidth
+      : Math.round(82 * k);
+    let alturaTopo = sealH + Math.round(30 * k);
+
+    let fsRef = 0;
+    if (S.referencia) {
+      fsRef = ajustarFonteLargura(ctx, S.referencia.toUpperCase(), largT,
+        Math.round(36 * k * escalaTexto("referencia") * fator),
+        f => `${f}px ${F_B}`, Math.round(14 * k));
+      alturaTopo += Math.round(fsRef + 14 * k);
+    }
+
+    let fsData = 0, alturaData = 0;
+    if (S.data) {
+      fsData = ajustarFonteLargura(ctx, dataFormatada(),
+        largT - Math.round(48 * k),
+        Math.round(34 * k * escalaTexto("data") * fator),
+        f => `700 ${f}px ${F_C}`, Math.round(14 * k));
+      alturaData = Math.max(fsData, Math.round(36 * k));
+      alturaTopo += Math.round(alturaData + 12 * k);
+    }
+    alturaTopo += Math.round(12 * k);
+
+    const fsAutor = S.proponente
+      ? ajustarFonteLargura(ctx, S.proponente.toUpperCase(), largT,
+        Math.round(34 * k * escalaTexto("proponente") * fator),
+        f => `600 ${f}px ${F_C}`, Math.round(14 * k))
+      : 0;
+    const fsDesc = S.descricao
+      ? ajustarFonteLargura(ctx, S.descricao, largT,
+        Math.round(27 * k * escalaTexto("descricao") * fator),
+        f => `600 ${f}px ${F_C}`, Math.round(12 * k))
+      : 0;
+    return {
+      fator, fsRotulo, wTxt, sealW, sealH, alturaTopo, fsRef, fsData, alturaData,
+      fsAutor, fsDesc,
+      autorH: S.proponente ? Math.round(fsAutor + 16 * k) : 0,
+      descH: S.descricao ? Math.round(fsDesc + 11 * k) : 0
+    };
+  };
+
+  const escTBase = escalaTitulo();
+  const conteudoComFator = topo => {
+    const fsTDesejado = Math.max(fsTMin, Math.round(84 * k * escTBase * topo.fator));
+    const linhasT = Math.min(medir(fsTDesejado).length, 4);
+    return topo.autorH + linhasT * fsTDesejado * 1.1 + Math.round(30 * k) +
+      topo.descH + Math.round(18 * k) + alturaGrelhaMin;
+  };
+  const cabeComFator = topo =>
+    yInicial + topo.alturaTopo + conteudoComFator(topo) <= banY0 - Math.round(20 * k);
+
+  let fatorTexto = 1;
+  let topo = medirCompactacao(fatorTexto);
+  while (fatorTexto > 0.3 && !cabeComFator(topo)) {
+    fatorTexto = Math.max(0.3, fatorTexto - 0.02);
+    topo = medirCompactacao(fatorTexto);
+  }
+  const escT = escTBase * fatorTexto;
+  const fsAutor = topo.fsAutor, fsDesc = topo.fsDesc;
+  const autorH = topo.autorH, descH = topo.descH;
+
+  // selo VOTAÇÃO À VISTA
+  const sealW = topo.sealW, sealH = topo.sealH;
   if (imgSelo.complete && imgSelo.naturalWidth)
     ctx.drawImage(imgSelo, M - 16, y, sealW + 28, sealH);
   else
@@ -1167,46 +1397,35 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const cY = y + sealH / 2;
   icoUrna(ctx, M + 8, cY - icS / 2, icS, ACC);
   ctx.fillStyle = ACC;
+  ctx.font = `${topo.fsRotulo}px ${F_M}`;
   ctx.fillText(txtSelo, M + 20 + icS, cY + Math.round(2 * k));
   y += sealH + Math.round(30 * k);
 
   // PROPOSTA nº + data
   if (S.referencia) {
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = `${Math.round(36 * k)}px ${F_B}`;
+    ctx.font = `${topo.fsRef}px ${F_B}`;
     ctx.fillText(S.referencia.toUpperCase(), M, y);
-    y += Math.round(50 * k);
+    y += Math.round(topo.fsRef + 14 * k);
   }
   if (S.data) {
     icoCalendario(ctx, M, y - Math.round(18 * k), Math.round(36 * k), "#FFFFFF");
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = `700 ${Math.round(34 * k)}px ${F_C}`;
+    ctx.font = `700 ${topo.fsData}px ${F_C}`;
     ctx.fillText(dataFormatada(), M + Math.round(48 * k), y);
-    y += Math.round(46 * k);
+    y += Math.round(topo.alturaData + 12 * k);
   }
   y += Math.round(12 * k);
 
   // orçamento vertical: autor + título + grelha até ao banner
-  const nCol = S.colunas.length, nLin = S.linhas.length;
-  const cw0 = Math.round(285 * k);
-  const ch0 = Math.round(88 * k);
-  const autorH = (S.proponente ? Math.round(50 * k) : 0);
-  const descH = (S.descricao ? Math.round(38 * k) : 0) + Math.round(18 * k);
   const resto0 = banY0 - y - Math.round(20 * k);
-  const largT = W - M * 2;
-  const titulo = S.titulo || "Título da votação";
-  const medir = f => { ctx.font = `${f}px ${F_B}`; return wrapTexto(ctx, titulo, largT); };
-  const escT = escalaTitulo();
-  const fsTMin = 28 * escT;
 
-  // comentário por baixo da pill: entra no orçamento antes do ajuste —
-  // o conteúdo comprime até aos mínimos e o banner nunca toca a grelha
-  const minContent =
-    Math.min(medir(fsTMin).length, 4) * fsTMin * 1.1 + Math.round(30 * k) + autorH + descH +
-    (com ? Math.round(160 * k)
-         : (nCol > 0 && nLin > 0 ? ch0 + Math.round(48 * k) * nLin + Math.round(34 * k) : 0));
-  const espacoMax = Math.max(0, resto0 - minContent - Math.round(10 * k));
-  let linhasCom = [], comFs = Math.round(30 * k), comH = 0;
+  const fsTDesejado = Math.max(fsTMin, Math.round(84 * k * escT));
+  const tituloHDesejado =
+    Math.min(medir(fsTDesejado).length, 4) * fsTDesejado * 1.1 + Math.round(30 * k);
+  const conteudoBase = autorH + tituloHDesejado + descH + Math.round(18 * k) + alturaGrelhaMin;
+  const espacoMax = Math.max(0, resto0 - conteudoBase - Math.round(10 * k));
+  let linhasCom = [], comFs = Math.round(30 * k * escalaTexto("comentario") * fatorTexto), comH = 0;
   if (!com && coment && espacoMax > Math.round(26 * k)) {
     const largCom = W - M * 2;
     const medirC = f => { ctx.font = `600 ${f}px ${F_C}`;
@@ -1225,19 +1444,20 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const resto = resto0 - comH;
   if (coment) comentarioVisivel = com || linhasCom.length > 0;
 
-  let fsT = Math.round(84 * k * escT);
+  let fsT = fsTDesejado;
   let ch = Math.round(84 * k);
   const precisa = () =>
-    Math.min(medir(fsT).length, 4) * fsT * 1.1 + Math.round(30 * k) + autorH + descH +
+    Math.min(medir(fsT).length, 4) * fsT * 1.1 + Math.round(30 * k) + autorH + descH + Math.round(18 * k) +
     (com ? Math.round(160 * k)
          : (nCol > 0 && nLin > 0 ? ch0 + ch * nLin + Math.round(34 * k) : 0));
-  while (fsT > fsTMin && precisa() > resto) fsT = Math.max(fsTMin, fsT - 3);
+  while (!com && ch > Math.round(60 * k) && precisa() > resto) ch -= 3;
+  while (fsT > fsTMin && (medir(fsT).length > 4 || precisa() > resto)) fsT = Math.max(fsTMin, fsT - 3);
   while (!com && ch > Math.round(48 * k) && precisa() > resto) ch -= 3;
 
   // AUTOR da proposta (condensada, preto — uniforme com a descrição)
   if (S.proponente) {
     ctx.fillStyle = INK;
-    ctx.font = `600 ${Math.round(34 * k)}px ${F_C}`;
+    ctx.font = `600 ${fsAutor}px ${F_C}`;
     ctx.fillText(S.proponente.toUpperCase(), M, y);
     y += autorH;
   }
@@ -1255,7 +1475,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   // descrição
   if (S.descricao) {
     ctx.fillStyle = "rgba(255,255,255,0.92)";
-    ctx.font = `600 ${Math.round(27 * k)}px ${F_C}`;
+    ctx.font = `600 ${fsDesc}px ${F_C}`;
     ctx.fillText(S.descricao, M, y);
     y += descH;
   }
@@ -1345,7 +1565,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   // cartão de comentário no lugar da grelha (templates "Comentário")
   if (com) {
     desenharCartaoComentario(ctx, M, y, W - M * 2,
-      banY - Math.round(24 * k) - y, k);
+      banY - Math.round(24 * k) - y, k, fatorTexto);
   }
 
   // ---- bloco inferior ancorado (geometria calculada acima) ----
@@ -1536,9 +1756,9 @@ if (/^#exemplo/.test(location.hash)) {
   S.colunas = colunasPadrao();
   S.versaoColunas = VERSAO_COLUNAS;
   S.votos = [
-    [3, 1, 1, 0, 0, 1, 0, 0, 0],
-    [1, 1, 0, 1, 0, 0, 1, 0, 0],
-    [1, 0, 0, 0, 1, 0, 0, 1, 1]
+    [8, 2, 1, 1, 0, 0, 1, 0, 0, 0],
+    [3, 3, 1, 0, 1, 0, 0, 1, 0, 0],
+    [2, 1, 0, 0, 0, 1, 0, 0, 1, 1]
   ];
   ["rotulo","referencia","data","proponente","titulo","descricao","comentario"]
     .forEach(k => $("f-" + k).value = S[k]);
