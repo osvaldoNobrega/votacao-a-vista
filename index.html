@@ -238,7 +238,7 @@
     </label>
   </section>
 
-  <section class="card">
+  <section class="card" id="sec-grelha">
     <h2>Grelha de votos</h2>
     <div class="grelha-wrap">
       <table class="editor" id="tabela">
@@ -263,8 +263,10 @@
       <select id="f-estilo">
         <option value="infografico" selected>Infográfico (pinceladas + vila)</option>
         <option value="infografico-com">Infográfico — Comentário</option>
+        <option value="infografico-conh">Infográfico — Conhecimento</option>
         <option value="infografico2">Infográfico 2 (castelo de Óbidos)</option>
         <option value="infografico2-com">Infográfico 2 — Comentário</option>
+        <option value="infografico2-conh">Infográfico 2 — Conhecimento</option>
         <option value="limpo">Limpo (simples)</option>
         <option value="limpo-com">Limpo — Comentário</option>
       </select>
@@ -275,7 +277,7 @@
         <option value="quadrado">Quadrado 1080×1080 (1:1)</option>
       </select>
     </label>
-    <label class="campo">Resultado
+    <label class="campo" id="campo-resultado">Resultado
       <select id="f-resultado">
         <option value="auto" selected>Automático (pelos votos)</option>
         <option value="aprovada">Forçar: Proposta Aprovada</option>
@@ -283,16 +285,16 @@
         <option value="empate">Forçar: Empate</option>
       </select>
     </label>
-    <label class="campo">Tamanho do resultado
+    <label class="campo" id="campo-resultado-tamanho">Tamanho do resultado
       <input type="range" id="f-resultado-tamanho" min="25" max="150" step="5" value="100">
       <div class="dica"><span id="resultado-tamanho-valor">100%</span> do tamanho original</div>
     </label>
-    <label class="campo">Comentário (opcional)
+    <label class="campo" id="campo-comentario">Comentário (opcional)
       <textarea id="f-comentario" placeholder="Texto de comentário sobre o resultado"></textarea>
       <div class="dica">Aparece na imagem após o resultado. Nos templates «Comentário»
       substitui a grelha de votos.</div>
     </label>
-    <label class="campo">Tamanho do comentário
+    <label class="campo" id="campo-comentario-tamanho">Tamanho do comentário
       <input type="range" id="f-comentario-tamanho" min="25" max="150" step="5" value="100">
       <div class="dica"><span id="comentario-tamanho-valor">100%</span> do tamanho original</div>
     </label>
@@ -732,8 +734,27 @@ fData.addEventListener("click", () => { try { fData.showPicker(); } catch (e) {}
 fData.style.cursor = "pointer";
 $("f-formato").value = S.formato;
 $("f-formato").onchange = () => { S.formato = $("f-formato").value; guardar(); };
+const REFERENCIA_CONHECIMENTO = "Proposta para conhecimento da Assembleia";
+function aplicarVisibilidadeTemplate() {
+  const conh = (S.estilo || "").endsWith("-conh");
+  ["sec-grelha", "campo-resultado", "campo-resultado-tamanho",
+   "campo-comentario", "campo-comentario-tamanho",
+   "prev-resultado", "prev-contagem"].forEach(id => {
+    const e = $(id);
+    if (e) e.style.display = conh ? "none" : "";
+  });
+}
 $("f-estilo").value = S.estilo || "infografico";
-$("f-estilo").onchange = () => { S.estilo = $("f-estilo").value; guardar(); };
+$("f-estilo").onchange = () => {
+  S.estilo = $("f-estilo").value;
+  if (S.estilo.endsWith("-conh")) {
+    S.referencia = REFERENCIA_CONHECIMENTO;
+    $("f-referencia").value = S.referencia;
+  }
+  aplicarVisibilidadeTemplate();
+  guardar();
+};
+aplicarVisibilidadeTemplate();
 $("f-resultado").value = S.resultado;
 $("f-resultado").onchange = () => { S.resultado = $("f-resultado").value; guardar(); atualizarPrev(); };
 
@@ -763,36 +784,40 @@ function dimensoes() {
   return S.formato === "quadrado" ? { w: 1080, h: 1080, k: 0.8 } : { w: 1080, h: 1350, k: 1 };
 }
 
-function wrapTexto(ctx, texto, maxLarg) {
+function wrapTextoDetalhado(ctx, texto, maxLarg) {
   const normalizado = String(texto).replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g, "");
   const linhas = [];
   if (!normalizado) return linhas;
   for (const parte of normalizado.split("\n")) {
     const palavras = parte.split(/\s+/).filter(Boolean);
     if (!palavras.length) {
-      linhas.push("");
+      linhas.push({ texto: "", fimParagrafo: true });
       continue;
     }
     let cur = "";
     for (const p of palavras) {
       // palavra demasiado comprida: partir por caracteres
       if (ctx.measureText(p).width > maxLarg) {
-        if (cur) { linhas.push(cur); cur = ""; }
+        if (cur) { linhas.push({ texto: cur, fimParagrafo: false }); cur = ""; }
         let pedaco = "";
         for (const ch of p) {
           if (ctx.measureText(pedaco + ch).width <= maxLarg || !pedaco) pedaco += ch;
-          else { linhas.push(pedaco); pedaco = ch; }
+          else { linhas.push({ texto: pedaco, fimParagrafo: false }); pedaco = ch; }
         }
         cur = pedaco;
         continue;
       }
       const t = cur ? cur + " " + p : p;
       if (ctx.measureText(t).width <= maxLarg || !cur) cur = t;
-      else { linhas.push(cur); cur = p; }
+      else { linhas.push({ texto: cur, fimParagrafo: false }); cur = p; }
     }
-    if (cur) linhas.push(cur);
+    if (cur) linhas.push({ texto: cur, fimParagrafo: true });
   }
   return linhas;
+}
+
+function wrapTexto(ctx, texto, maxLarg) {
+  return wrapTextoDetalhado(ctx, texto, maxLarg).map(l => l.texto);
 }
 
 function limitarLinhasComReticencias(ctx, linhas, maxLinhas, larguraMax) {
@@ -838,14 +863,52 @@ function ajustarFonteLinhas(ctx, texto, larguraMax, tamanho, definirFonte, maxLi
 function medirTextoEmLinhas(ctx, texto, larguraMax, tamanho, definirFonte, proporcaoLinha) {
   const fs = Math.max(1, Math.round(tamanho));
   ctx.font = definirFonte(fs);
-  const linhas = wrapTexto(ctx, texto, larguraMax);
+  const linhasDetalhadas = wrapTextoDetalhado(ctx, texto, larguraMax);
+  const linhas = linhasDetalhadas.map(l => l.texto);
+  const finsParagrafo = linhasDetalhadas.map(l => l.fimParagrafo);
   const passo = Math.max(1, Math.round(fs * proporcaoLinha));
-  return { fs, linhas, passo, altura: linhas.length * passo };
+  return { fs, linhas, finsParagrafo, passo, altura: linhas.length * passo };
 }
 
 function limitarLinhasParaAltura(ctx, linhas, alturaMax, passo, larguraMax) {
   const maxLinhas = Math.max(0, Math.floor(alturaMax / passo));
   return limitarLinhasComReticencias(ctx, linhas, maxLinhas, larguraMax);
+}
+
+function desenharLinhaJustificada(ctx, linha, x, y, larguraMax) {
+  const palavras = linha.split(/\s+/).filter(Boolean);
+  if (palavras.length < 2) {
+    ctx.fillText(linha, x, y);
+    return;
+  }
+  const larguras = palavras.map(p => ctx.measureText(p).width);
+  const larguraEspaco = ctx.measureText(" ").width;
+  const espacos = palavras.length - 1;
+  const larguraNatural = larguras.reduce((total, largura) => total + largura, 0) +
+    larguraEspaco * espacos;
+  const folga = larguraMax - larguraNatural;
+  if (folga <= 0) {
+    ctx.fillText(linha, x, y);
+    return;
+  }
+  const espaco = larguraEspaco + folga / espacos;
+  let xx = x;
+  palavras.forEach((palavra, i) => {
+    ctx.fillText(palavra, xx, y);
+    if (i < espacos) xx += larguras[i] + espaco;
+  });
+}
+
+function desenharTextoJustificado(ctx, linhas, x, y, larguraMax, passo, finsParagrafo) {
+  ctx.save();
+  ctx.textAlign = "left";
+  const ultima = linhas.length - 1;
+  linhas.forEach((linha, i) => {
+    const yy = y + i * passo;
+    if (i === ultima || (finsParagrafo && finsParagrafo[i])) ctx.fillText(linha, x, yy);
+    else desenharLinhaJustificada(ctx, linha, x, yy, larguraMax);
+  });
+  ctx.restore();
 }
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -877,12 +940,13 @@ function gerarImagem() {
   const ctx = cv.getContext("2d");
   const estilo = S.estilo || "infografico";
   const com = estilo.endsWith("-com");
-  const base = com ? estilo.slice(0, -4) : estilo;
+  const conh = estilo.endsWith("-conh");
+  const base = com ? estilo.slice(0, -4) : conh ? estilo.slice(0, -5) : estilo;
   comentarioVisivel = true;
   if (base === "limpo") desenharLimpo(ctx, W, H, k, com);
-  else desenharInfografico(ctx, W, H, k, com, base === "infografico2");
+  else desenharInfografico(ctx, W, H, k, com, base === "infografico2", conh);
   $("dica-comentario").hidden =
-    !((S.comentario || "").trim() && !comentarioVisivel);
+    conh || !((S.comentario || "").trim() && !comentarioVisivel);
   cv.hidden = false;
   $("dl-row").hidden = false;
   $("dl-dica").hidden = false;
@@ -957,7 +1021,8 @@ function desenharLimpo(ctx, W, H, k, com) {
       ctx.font = fonteDescLimpo(ajusteDesc.fs);
       const linhas = limitarLinhasParaAltura(ctx, ajusteDesc.linhas,
         alturaMax, ajusteDesc.passo, W - M * 2);
-      ajusteDesc = { ...ajusteDesc, linhas, altura: linhas.length * ajusteDesc.passo };
+      const finsParagrafo = ajusteDesc.finsParagrafo.slice(0, linhas.length);
+      ajusteDesc = { ...ajusteDesc, linhas, finsParagrafo, altura: linhas.length * ajusteDesc.passo };
     }
   }
 
@@ -1014,7 +1079,8 @@ function desenharLimpo(ctx, W, H, k, com) {
     const linhasDesc = ajusteDesc.linhas;
     const altDesc = ajusteDesc.passo;
     ctx.font = fonteDescLimpo(ajusteDesc.fs);
-    linhasDesc.forEach((l, i) => ctx.fillText(l, M, y + i * altDesc));
+    desenharTextoJustificado(ctx, linhasDesc, M, y, W - M * 2, altDesc,
+      ajusteDesc.finsParagrafo);
     y += linhasDesc.length * altDesc + Math.round(8 * k);
   }
   y += Math.round(28 * k);
@@ -1345,7 +1411,7 @@ function icoCirculo(ctx, cx, cy, r, tipo, corFill, corIco) {
   ctx.restore();
 }
 
-function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
+function desenharInfografico(ctx, W, H, k, com, segundoCastelo, conh) {
   const M = Math.round(64 * k);
 
   // fundo: gradiente diagonal + vinheta canto inferior direito
@@ -1432,7 +1498,9 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const coment = (S.comentario || "").trim();
   // posição de referência do banner/pill antes de contar o comentário
   const pillY0 = logoTop - Math.round(26 * k) - pillH;
-  const banY0 = (com ? logoTop : pillY0) - Math.round(26 * k) - banH;
+  const banY0 = conh
+    ? logoTop - Math.round(26 * k)
+    : (com ? logoTop : pillY0) - Math.round(26 * k) - banH;
 
   const txtSelo = (S.rotulo || "VOTAÇÃO À VISTA").toUpperCase();
   const icS = Math.round(54 * k);
@@ -1443,9 +1511,11 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const titulo = S.titulo || "Título da votação";
   const medir = f => { ctx.font = `${f}px ${F_B}`; return wrapTexto(ctx, titulo, largT); };
   const fsTMin = Math.round(14 * k);
-  const alturaGrelhaMin = com
-    ? Math.round(160 * k)
-    : (nCol > 0 && nLin > 0 ? ch0 + Math.round(48 * k) * nLin + Math.round(34 * k) : 0);
+  const alturaGrelhaMin = conh
+    ? 0
+    : com
+      ? Math.round(160 * k)
+      : (nCol > 0 && nLin > 0 ? ch0 + Math.round(48 * k) * nLin + Math.round(34 * k) : 0);
 
   const medirCompactacao = fator => {
     const fatorTopo = fatorTextoCabecalho(fator);
@@ -1495,6 +1565,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
       fsAutor, fsDesc,
       passoDesc: ajusteDesc ? ajusteDesc.passo : 0,
       linhasDesc: ajusteDesc ? ajusteDesc.linhas : [],
+      finsDesc: ajusteDesc ? ajusteDesc.finsParagrafo : [],
       autorH: S.proponente ? Math.round(fsAutor + 16 * k) : 0,
       descH: ajusteDesc ? ajusteDesc.altura + Math.round(11 * k) : 0
     };
@@ -1519,7 +1590,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const escT = escTBase * fatorTexto;
   const fsAutor = topo.fsAutor;
   let fsDesc = topo.fsDesc, passoDesc = topo.passoDesc, descH = topo.descH;
-  let linhasDesc = topo.linhasDesc;
+  let linhasDesc = topo.linhasDesc, finsDesc = topo.finsDesc;
   const autorH = topo.autorH;
 
   // selo VOTAÇÃO À VISTA
@@ -1561,7 +1632,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const conteudoBase = autorH + tituloHDesejado + descH + Math.round(18 * k) + alturaGrelhaMin;
   const espacoMax = Math.max(0, resto0 - conteudoBase - Math.round(10 * k));
   let linhasCom = [], comFs = Math.round(30 * k * escalaTexto("comentario") * fatorTexto), comH = 0;
-  if (!com && coment && espacoMax > Math.round(26 * k)) {
+  if (!com && !conh && coment && espacoMax > Math.round(26 * k)) {
     const largCom = W - M * 2;
     const medirC = f => { ctx.font = `600 ${f}px ${F_C}`;
                           return wrapTexto(ctx, coment, largCom); };
@@ -1599,6 +1670,7 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
       fsDesc = medida.fs;
       passoDesc = medida.passo;
       linhasDesc = medida.linhas;
+      finsDesc = medida.finsParagrafo;
       descH = medida.altura + Math.round(11 * k);
     }
     if (precisa() > resto) {
@@ -1608,43 +1680,141 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
       ctx.font = fonteDescInfo(fsDesc);
       linhasDesc = limitarLinhasParaAltura(ctx, linhasDesc,
         alturaMax, passoDesc, largT);
+      finsDesc = finsDesc.slice(0, linhasDesc.length);
       descH = linhasDesc.length
         ? linhasDesc.length * passoDesc + Math.round(11 * k)
         : 0;
     }
   }
 
-  // AUTOR da proposta (condensada, preto — uniforme com a descrição)
-  if (S.proponente) {
-    ctx.fillStyle = INK;
-    ctx.font = `600 ${fsAutor}px ${F_C}`;
-    ctx.fillText(S.proponente.toUpperCase(), M, y);
-    y += autorH;
-  }
+  if (conh) {
+    // ---- corpo "Conhecimento": autor + título + descrição preenchem o corpo ----
+    const yFundo = logoTop - Math.round(26 * k);
+    const regiaoTopo = y;
+    const regiaoH = Math.max(0, yFundo - regiaoTopo - Math.round(20 * k));
+    const temDesc = (S.descricao || "").trim().length > 0;
+    const fonteDescC = f => `600 ${f}px ${F_C}`;
+    const baseT = 84 * k * escT;
+    const baseD = 27 * k * escalaTexto("descricao") * fatorTexto;
+    const gapTD = Math.round(30 * k);
 
-  // título (sans pesada, branco, sem pincel)
-  ctx.textBaseline = "top";
-  const linhasT = medir(fsT).slice(0, 4);
-  ctx.font = `${fsT}px ${F_B}`;
-  const passoT = fsT * 1.1;
-  ctx.fillStyle = "#FFFFFF";
-  linhasT.forEach((l, i) => ctx.fillText(l, M, y + i * passoT));
-  y += linhasT.length * passoT + Math.round(30 * k);
-  ctx.textBaseline = "middle";
+    const palavrasT = titulo.split(/\s+/).filter(Boolean);
+    const medirBloco = gf => {
+      const fsTb = Math.max(Math.round(12 * k), Math.round(baseT * gf));
+      ctx.font = `${fsTb}px ${F_B}`;
+      const lnsT = wrapTexto(ctx, titulo, largT);
+      const psT = fsTb * 1.1;
+      // não deixar o título crescer até partir palavras a meio
+      const largPalavraMaxT = palavrasT.reduce(
+        (mx, p) => Math.max(mx, ctx.measureText(p).width), 0);
+      let fsDb = 0, psD = 0, lnsD = [], fnsD = [], altD = 0;
+      if (temDesc) {
+        fsDb = Math.max(Math.round(10 * k), Math.round(baseD * gf));
+        const md = medirTextoEmLinhas(ctx, S.descricao, largT, fsDb, fonteDescC, 1.18);
+        fsDb = md.fs; psD = md.passo; lnsD = md.linhas; fnsD = md.finsParagrafo;
+        altD = md.altura + Math.round(11 * k);
+      }
+      const altT = lnsT.length * psT;
+      const altura = autorH + altT + (temDesc ? gapTD + altD : 0);
+      return { fsTb, lnsT, psT, altT, fsDb, psD, lnsD, fnsD, altD, altura, largPalavraMaxT };
+    };
 
-  // descrição
-  if (linhasDesc.length) {
-    ctx.fillStyle = "rgba(255,255,255,0.92)";
-    ctx.font = `600 ${fsDesc}px ${F_C}`;
+    const blocoExcede = b => b.altura > regiaoH || b.largPalavraMaxT > largT;
+
+    // maior fator comum que ainda cabe — o texto cresce para preencher o corpo
+    let gC = 1, bloco = medirBloco(gC);
+    if (!blocoExcede(bloco)) {
+      while (gC < 4) {
+        const tent = medirBloco(gC + 0.08);
+        if (blocoExcede(tent)) break;
+        gC += 0.08; bloco = tent;
+      }
+    } else {
+      while (gC > 0.3 && blocoExcede(bloco)) {
+        gC = Math.max(0.3, gC - 0.05);
+        bloco = medirBloco(gC);
+      }
+    }
+
+    // mesmo no mínimo não cabe: truncar com reticências (descrição primeiro, título em último caso)
+    if (bloco.altura > regiaoH) {
+      if (temDesc) {
+        const dispD = regiaoH - autorH - bloco.altT - gapTD - Math.round(11 * k);
+        if (dispD >= bloco.psD) {
+          ctx.font = fonteDescC(bloco.fsDb);
+          bloco.lnsD = limitarLinhasParaAltura(ctx, bloco.lnsD, dispD, bloco.psD, largT);
+          bloco.fnsD = bloco.fnsD.slice(0, bloco.lnsD.length);
+          bloco.altD = bloco.lnsD.length * bloco.psD + Math.round(11 * k);
+        } else {
+          bloco.lnsD = []; bloco.fnsD = []; bloco.altD = 0;
+        }
+        bloco.altura = autorH + bloco.altT + (bloco.lnsD.length ? gapTD + bloco.altD : 0);
+      }
+      if (bloco.altura > regiaoH) {
+        const dispT = Math.max(bloco.psT,
+          regiaoH - autorH - (bloco.lnsD.length ? gapTD + bloco.altD : 0));
+        ctx.font = `${bloco.fsTb}px ${F_B}`;
+        const maxLinT = Math.max(1, Math.floor(dispT / bloco.psT));
+        bloco.lnsT = limitarLinhasComReticencias(ctx, bloco.lnsT, maxLinT, largT);
+        bloco.altT = bloco.lnsT.length * bloco.psT;
+        bloco.altura = autorH + bloco.altT + (bloco.lnsD.length ? gapTD + bloco.altD : 0);
+      }
+    }
+
+    // bloco centrado verticalmente na região
+    let yy = regiaoTopo + Math.max(0, (regiaoH - bloco.altura) / 2);
+    if (S.proponente) {
+      ctx.fillStyle = INK;
+      ctx.font = `600 ${fsAutor}px ${F_C}`;
+      ctx.textBaseline = "middle";
+      ctx.fillText(S.proponente.toUpperCase(), M, yy + fsAutor / 2);
+      yy += autorH;
+    }
     ctx.textBaseline = "top";
-    linhasDesc.forEach((l, i) => ctx.fillText(l, M, y + i * passoDesc));
+    ctx.font = `${bloco.fsTb}px ${F_B}`;
+    ctx.fillStyle = "#FFFFFF";
+    bloco.lnsT.forEach((l, i) => ctx.fillText(l, M, yy + i * bloco.psT));
+    yy += bloco.altT;
+    if (bloco.lnsD.length) {
+      yy += gapTD;
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.font = fonteDescC(bloco.fsDb);
+      desenharTextoJustificado(ctx, bloco.lnsD, M, yy, largT, bloco.psD, bloco.fnsD);
+    }
     ctx.textBaseline = "middle";
-    y += descH;
-  }
-  y += Math.round(18 * k);
+  } else {
+    // AUTOR da proposta (condensada, preto — uniforme com a descrição)
+    if (S.proponente) {
+      ctx.fillStyle = INK;
+      ctx.font = `600 ${fsAutor}px ${F_C}`;
+      ctx.fillText(S.proponente.toUpperCase(), M, y);
+      y += autorH;
+    }
 
-  // grelha (ausente nos templates de comentário)
-  if (!com && nCol > 0 && nLin > 0) {
+    // título (sans pesada, branco, sem pincel)
+    ctx.textBaseline = "top";
+    const linhasT = medir(fsT).slice(0, 4);
+    ctx.font = `${fsT}px ${F_B}`;
+    const passoT = fsT * 1.1;
+    ctx.fillStyle = "#FFFFFF";
+    linhasT.forEach((l, i) => ctx.fillText(l, M, y + i * passoT));
+    y += linhasT.length * passoT + Math.round(30 * k);
+    ctx.textBaseline = "middle";
+
+    // descrição
+    if (linhasDesc.length) {
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.font = `600 ${fsDesc}px ${F_C}`;
+      ctx.textBaseline = "top";
+      desenharTextoJustificado(ctx, linhasDesc, M, y, largT, passoDesc, finsDesc);
+      ctx.textBaseline = "middle";
+      y += descH;
+    }
+    y += Math.round(18 * k);
+  }
+
+  // grelha (ausente nos templates de comentário e de conhecimento)
+  if (!com && !conh && nCol > 0 && nLin > 0) {
     const gx = M, gw = W - M * 2;
     const cw = (gw - cw0) / nCol;
     const gh = ch0 + ch * nLin;
@@ -1732,41 +1902,43 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
 
   // ---- bloco inferior ancorado (geometria calculada acima) ----
 
-  // banner resultado
-  const r = resInf.r;
-  const linha1 = resInf.linha1, linha2 = resInf.linha2;
-  const fsRes1 = resInf.fsRes1, fsRes2 = resInf.fsRes2;
-  const circR = resInf.circR, banW = resInf.banW;
-  const bx = (W - banW) / 2;
-  if (imgBanner.complete && imgBanner.naturalWidth)
-    ctx.drawImage(imgBanner, bx - Math.round(14 * k), banY,
-                  resInf.larguraDesenho, banH);
-  else
-    pincelada(ctx, bx, banY, banW, banH, NAVY, 23);
-  const circCX = bx + circR + resInf.padEsq;
-  const circCY = banY + banH / 2;
-  const tipoRes = r === "aprovada" ? "check" : (r === "rejeitada" ? "x" : "menos");
-  icoCirculo(ctx, circCX, circCY, circR, tipoRes, ACC, "#FFFFFF");
-  const tx = circCX + circR + resInf.gapIcone;
-  const centroRes = banY + banH / 2;
-  const separacaoRes = fsRes1 * 0.75 + fsRes2 * 0.45;
-  const ajusteCentroRes = linha1 ? (fsRes2 - fsRes1) / 4 : 0;
-  const yRes1 = centroRes - separacaoRes / 2 - ajusteCentroRes;
-  const yRes2 = linha1
-    ? centroRes + separacaoRes / 2 - ajusteCentroRes
-    : centroRes;
-  ctx.textAlign = "left"; ctx.textBaseline = "middle";
-  if (linha1) {
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = `${fsRes1}px ${F_M}`;
-    ctx.fillText(linha1, tx, yRes1);
+  // banner resultado (ausente nos templates de conhecimento)
+  if (!conh) {
+    const r = resInf.r;
+    const linha1 = resInf.linha1, linha2 = resInf.linha2;
+    const fsRes1 = resInf.fsRes1, fsRes2 = resInf.fsRes2;
+    const circR = resInf.circR, banW = resInf.banW;
+    const bx = (W - banW) / 2;
+    if (imgBanner.complete && imgBanner.naturalWidth)
+      ctx.drawImage(imgBanner, bx - Math.round(14 * k), banY,
+                    resInf.larguraDesenho, banH);
+    else
+      pincelada(ctx, bx, banY, banW, banH, NAVY, 23);
+    const circCX = bx + circR + resInf.padEsq;
+    const circCY = banY + banH / 2;
+    const tipoRes = r === "aprovada" ? "check" : (r === "rejeitada" ? "x" : "menos");
+    icoCirculo(ctx, circCX, circCY, circR, tipoRes, ACC, "#FFFFFF");
+    const tx = circCX + circR + resInf.gapIcone;
+    const centroRes = banY + banH / 2;
+    const separacaoRes = fsRes1 * 0.75 + fsRes2 * 0.45;
+    const ajusteCentroRes = linha1 ? (fsRes2 - fsRes1) / 4 : 0;
+    const yRes1 = centroRes - separacaoRes / 2 - ajusteCentroRes;
+    const yRes2 = linha1
+      ? centroRes + separacaoRes / 2 - ajusteCentroRes
+      : centroRes;
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    if (linha1) {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = `${fsRes1}px ${F_M}`;
+      ctx.fillText(linha1, tx, yRes1);
+    }
+    ctx.fillStyle = ACC;
+    ctx.font = `${fsRes2}px ${F_M}`;
+    ctx.fillText(linha2, tx, yRes2);
   }
-  ctx.fillStyle = ACC;
-  ctx.font = `${fsRes2}px ${F_M}`;
-  ctx.fillText(linha2, tx, yRes2);
 
-  // pill de totais (ausente nos templates de comentário)
-  if (!com) {
+  // pill de totais (ausente nos templates de comentário e de conhecimento)
+  if (!com && !conh) {
     const pw = Math.min(W - M * 2, Math.round(760 * k));
     const pxp = (W - pw) / 2;
     ctx.fillStyle = CREAM;
@@ -1901,7 +2073,8 @@ if (/^#exemplo/.test(location.hash)) {
   S.estilo = "infografico";
   if (suf.includes("l")) S.estilo = "limpo";
   if (suf.includes("2")) S.estilo = "infografico2";
-  if (suf.includes("c")) S.estilo += "-com";
+  if (suf.includes("c") && !suf.includes("k")) S.estilo += "-com";
+  if (suf.includes("k")) S.estilo += "-conh";
   $("f-estilo").value = S.estilo;
   S.rotulo = "VOTAÇÃO À VISTA";
   S.referencia = "Proposta nº 3";
@@ -1910,6 +2083,11 @@ if (/^#exemplo/.test(location.hash)) {
   S.titulo = "Apoio extraordinário às associações de bombeiros do concelho";
   S.descricao = "";
   S.comentario = "Grande vitória para os jovens do concelho — a JSD continua a lutar por políticas que fazem a diferença no dia a dia das pessoas.";
+  if (suf.includes("k")) {
+    S.referencia = REFERENCIA_CONHECIMENTO;
+    S.descricao = "Proposta apresentada pela JSD à Assembleia Municipal para conhecimento dos deputados municipais, sem necessidade de votação. A JSD continua a acompanhar de perto os assuntos do concelho e a dar voz aos jovens de Óbidos.";
+    S.comentario = "";
+  }
   if (suf.includes("x")) S.comentario = S.comentario.repeat(6);
   S.formato = suf.includes("q") ? "quadrado" : "retrato";
   $("f-formato").value = S.formato;
@@ -1922,6 +2100,7 @@ if (/^#exemplo/.test(location.hash)) {
   ];
   ["rotulo","referencia","data","proponente","titulo","descricao","comentario"]
     .forEach(k => $("f-" + k).value = S[k]);
+  aplicarVisibilidadeTemplate();
   construirTabela();
   atualizarPrev();
   prontoParaDesenhar(() => {
