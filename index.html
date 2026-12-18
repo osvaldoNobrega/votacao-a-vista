@@ -695,6 +695,12 @@ const CONTROLOS_TAMANHO = [
   ["comentario", "f-comentario-tamanho", "comentario-tamanho-valor"],
   ["resultado", "f-resultado-tamanho", "resultado-tamanho-valor"]
 ];
+let temporizadorRegeneracao = null;
+function regenerarImagemSeVisivel() {
+  if ($("preview").hidden) return;
+  clearTimeout(temporizadorRegeneracao);
+  temporizadorRegeneracao = setTimeout(() => prontoParaDesenhar(gerarImagem), 160);
+}
 CONTROLOS_TAMANHO.forEach(([nome, id, valorId]) => {
   const campo = $(id), valor = $(valorId);
   const atualizar = () => {
@@ -711,6 +717,7 @@ CONTROLOS_TAMANHO.forEach(([nome, id, valorId]) => {
     S[nome + "Escala"] = pct / 100;
     valor.textContent = pct + "%";
     guardar();
+    regenerarImagemSeVisivel();
   };
 });
 // data: o input tipo date guarda AAAA-MM-DD; converte texto antigo dd/mm/aaaa
@@ -1368,11 +1375,60 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   const yInicial = Math.round(58 * k);
   let y = yInicial;
 
+  const medirResultadoInfografico = () => {
+    const r = resultadoFinal();
+    const partesRes = TEXTO_RESULTADO[r].split(" ");
+    const linha1 = partesRes.slice(0, -1).join(" ");
+    const linha2 = partesRes[partesRes.length - 1];
+    const escalaRes = escalaTexto("resultado");
+    let fsRes1 = Math.max(1, Math.round((com ? 28 : 40) * k * escalaRes));
+    let fsRes2 = Math.max(1, Math.round((com ? 50 : 74) * k * escalaRes));
+    const medirLarguraRes = (f, txt) => {
+      ctx.font = `${f}px ${F_M}`;
+      return txt ? ctx.measureText(txt).width : 0;
+    };
+    const circR = Math.round((com ? 32 : 44) * k * (0.75 + 0.25 * escalaRes));
+    const padEsq = Math.round(32 * k);
+    const gapIcone = Math.round(28 * k);
+    const padDir = Math.round(60 * k);
+    let w1 = medirLarguraRes(fsRes1, linha1);
+    let w2 = medirLarguraRes(fsRes2, linha2);
+    const larguraFixa = circR * 2 + padEsq + gapIcone + padDir;
+    const larguraTextoMax = W - M * 2 - larguraFixa;
+    if (Math.max(w1, w2) > larguraTextoMax) {
+      const fatorLargura = larguraTextoMax / Math.max(w1, w2);
+      fsRes1 = Math.max(1, Math.floor(fsRes1 * fatorLargura));
+      fsRes2 = Math.max(1, Math.floor(fsRes2 * fatorLargura));
+      w1 = medirLarguraRes(fsRes1, linha1);
+      w2 = medirLarguraRes(fsRes2, linha2);
+    }
+    const banW = larguraFixa + Math.max(w1, w2);
+    const larguraDesenho = banW + Math.round(28 * k);
+    const proporcaoBanner = imgBanner.naturalWidth
+      ? imgBanner.naturalHeight / imgBanner.naturalWidth
+      : 0.28;
+    const alturaNatural = Math.ceil(larguraDesenho * proporcaoBanner);
+    const alturaTexto = Math.ceil(
+      (linha1 ? fsRes1 * 1.25 + fsRes2 * 0.95 : fsRes2) +
+      (com ? 28 : 44) * k
+    );
+    const banH = Math.max(
+      alturaNatural,
+      Math.ceil(circR * 2 + 20 * k),
+      alturaTexto
+    );
+    return {
+      r, linha1, linha2, fsRes1, fsRes2, circR, banW, larguraDesenho,
+      padEsq, gapIcone, banH
+    };
+  };
+  const resInf = medirResultadoInfografico();
+
   // geometria do bloco inferior (ancorado em baixo)
   const logoH = Math.round(165 * k);
   const logoTop = H - Math.round(34 * k) - logoH;
   const pillH = Math.round(98 * k);
-  const banH = Math.round((com ? 110 : 170) * k);
+  const banH = resInf.banH;
   const coment = (S.comentario || "").trim();
   // posição de referência do banner/pill antes de contar o comentário
   const pillY0 = logoTop - Math.round(26 * k) - pillH;
@@ -1677,53 +1733,37 @@ function desenharInfografico(ctx, W, H, k, com, segundoCastelo) {
   // ---- bloco inferior ancorado (geometria calculada acima) ----
 
   // banner resultado
-  const r = resultadoFinal();
-  const partesRes = TEXTO_RESULTADO[r].split(" ");
-  const linha1 = partesRes.slice(0, -1).join(" ");
-  const linha2 = partesRes[partesRes.length - 1];
-  const escalaRes = escalaTexto("resultado");
-  let fsRes1 = Math.max(1, Math.round((com ? 28 : 40) * k * escalaRes));
-  let fsRes2 = Math.max(1, Math.round((com ? 50 : 74) * k * escalaRes));
-  const medirLarguraRes = (f, txt) => {
-    ctx.font = `${f}px ${F_M}`;
-    return txt ? ctx.measureText(txt).width : 0;
-  };
-  const circR = Math.round((com ? 32 : 44) * k * (0.75 + 0.25 * escalaRes));
-  let w1 = medirLarguraRes(fsRes1, linha1);
-  let w2 = medirLarguraRes(fsRes2, linha2);
-  const larguraFixaRes = circR * 2 + Math.round(30 * k) + Math.round(90 * k);
-  const larguraTextoMax = W - M * 2 - larguraFixaRes;
-  if (Math.max(w1, w2) > larguraTextoMax) {
-    const fatorLargura = larguraTextoMax / Math.max(w1, w2);
-    fsRes1 = Math.max(1, Math.floor(fsRes1 * fatorLargura));
-    fsRes2 = Math.max(1, Math.floor(fsRes2 * fatorLargura));
-    w1 = medirLarguraRes(fsRes1, linha1);
-    w2 = medirLarguraRes(fsRes2, linha2);
-  }
-  const banW = larguraFixaRes + Math.max(w1, w2);
+  const r = resInf.r;
+  const linha1 = resInf.linha1, linha2 = resInf.linha2;
+  const fsRes1 = resInf.fsRes1, fsRes2 = resInf.fsRes2;
+  const circR = resInf.circR, banW = resInf.banW;
   const bx = (W - banW) / 2;
-  const banHH = imgBanner.naturalWidth
-    ? banW * imgBanner.naturalHeight / imgBanner.naturalWidth
-    : banH;
   if (imgBanner.complete && imgBanner.naturalWidth)
-    ctx.drawImage(imgBanner, bx - Math.round(14 * k),
-                  banY + banH / 2 - banHH / 2, banW + Math.round(28 * k), banHH);
+    ctx.drawImage(imgBanner, bx - Math.round(14 * k), banY,
+                  resInf.larguraDesenho, banH);
   else
     pincelada(ctx, bx, banY, banW, banH, NAVY, 23);
-  const circCX = bx + circR + Math.round(32 * k);
+  const circCX = bx + circR + resInf.padEsq;
   const circCY = banY + banH / 2;
   const tipoRes = r === "aprovada" ? "check" : (r === "rejeitada" ? "x" : "menos");
   icoCirculo(ctx, circCX, circCY, circR, tipoRes, ACC, "#FFFFFF");
-  const tx = circCX + circR + Math.round(28 * k);
-  ctx.textAlign = "left";
+  const tx = circCX + circR + resInf.gapIcone;
+  const centroRes = banY + banH / 2;
+  const separacaoRes = fsRes1 * 0.75 + fsRes2 * 0.45;
+  const ajusteCentroRes = linha1 ? (fsRes2 - fsRes1) / 4 : 0;
+  const yRes1 = centroRes - separacaoRes / 2 - ajusteCentroRes;
+  const yRes2 = linha1
+    ? centroRes + separacaoRes / 2 - ajusteCentroRes
+    : centroRes;
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
   if (linha1) {
     ctx.fillStyle = "#FFFFFF";
     ctx.font = `${fsRes1}px ${F_M}`;
-    ctx.fillText(linha1, tx, banY + banH * 0.30);
+    ctx.fillText(linha1, tx, yRes1);
   }
   ctx.fillStyle = ACC;
   ctx.font = `${fsRes2}px ${F_M}`;
-  ctx.fillText(linha2, tx, banY + banH * (linha1 ? 0.66 : 0.52));
+  ctx.fillText(linha2, tx, yRes2);
 
   // pill de totais (ausente nos templates de comentário)
   if (!com) {
